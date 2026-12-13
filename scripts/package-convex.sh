@@ -2,23 +2,26 @@
 set -euo pipefail
 
 tag=$1
-target=$2
-runtime=$3
-cli=$4
+cache=$2
+target=aarch64-apple-darwin
+cli=$cache/release/codex
 version=$(awk -F '"' '/^version = "/ {print $2; exit}' codex-rs/Cargo.toml)
 [[ $tag =~ ^v[0-9]+[.][0-9]+[.][0-9]+-[1-9][0-9]*$ && ${tag%-*} == "v$version" ]]
-python3 - "$runtime/codex-package.json" "$version" "$target" <<'PY'
-import json
-import sys
-with open(sys.argv[1]) as f:
-    package = json.load(f)
-if (package["version"], package["target"], package["entrypoint"]) != (*sys.argv[2:], "bin/codex"):
-    sys.exit("Unexpected upstream Codex runtime")
-PY
+upstream=codex-package-$target.tar.gz
+downloads=$cache/convex-runtime/$version
+mkdir -p "$downloads"
+if [[ ! -f "$downloads/$upstream" ]]; then
+    gh release download "rust-v$version" -R openai/codex -p "$upstream" -D "$downloads"
+fi
+digest=5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736
+(cd "$downloads" && echo "$digest  $upstream" | shasum -a 256 -c -)
 
 name=convex-${tag#v}-$target
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
+runtime=$stage/runtime
+mkdir "$runtime"
+tar -xzf "$downloads/$upstream" -C "$runtime"
 root=$stage/$name
 mkdir -p "$root/bin" "$root/scripts"
 cp -R "$runtime"/{codex-package.json,codex-path,codex-resources} "$root/"
@@ -31,6 +34,21 @@ mkdir -p "$root/$(dirname "$sample")"
 cp "$sample" "$root/$sample"
 cp LICENSE NOTICE README.md CONVERSATIONS.md "$root/"
 echo "convex ${tag#v} (Codex $version)" > "$root/convex-version"
-out=${OUT_DIR:-dist}
+out=${OUT_DIR:-dist/$tag}
 mkdir -p "$out"
 COPYFILE_DISABLE=1 tar -C "$stage" -czf "$out/$name.tar.gz" "$name"
+
+mkdir "$stage/test"
+tar -xzf "$out/$name.tar.gz" -C "$stage/test" --strip-components=1
+(
+    export HOME="$stage/home"
+    unset CODEX_HOME
+    mkdir -p "$HOME/.codex/profiles/work"
+    ln -s "$stage/test/bin/convex" "$stage/convex"
+    "$stage/convex" --version | grep -F "convex ${tag#v} "
+    "$stage/convex" work --version | grep -Fx "codex-cli $version"
+    "$stage/convex" --help >/dev/null
+    "$stage/test/codex-path/rg" --version
+)
+(cd "$out" && shasum -a 256 "$name.tar.gz" > SHA256SUMS)
+echo "Ready in $out"

@@ -6,16 +6,10 @@ I wanted long conversations to be easier to read and earlier work to be easier t
 
 ![Convex in the Sora theme, showing a question about convex functions, a Python example and a rendered inequality](docs/convex.png)
 
-## Run
+## Install
 
-With [rustup](https://rustup.rs/) and the [Codex build prerequisites](docs/install.md) installed, run the following in a terminal.
+Download the [latest release](https://github.com/AirswitchAsa/convex/releases/latest) for Apple Silicon. Linux users can [build from source](CONVERSATIONS.md#iterating). Check the archive against `SHA256SUMS`, extract it, and run `bin/convex`. Keep the folder together. You can symlink `bin/convex` into your PATH. macOS builds are not notarized.
 
-```sh
-git clone https://github.com/AirswitchAsa/convex.git
-cd convex
-./convex
-```
-
-The first launch builds from source. Convex uses your existing Codex login, settings and history. Open settings with the colored dot, `Ctrl+.`, `F5`, or `/convex` to preview themes and adjust the reading width.
+Convex uses your existing Codex login, settings and history. Open settings with the colored dot, `Ctrl+.`, `F5`, or `/convex` to preview themes and adjust the reading width.
 
 [Profiles, controls and development](CONVERSATIONS.md) · [Upstream v0.177.3](https://github.com/openai/codex/tree/rust-v0.177.3) · [Apache 2.0](LICENSE)

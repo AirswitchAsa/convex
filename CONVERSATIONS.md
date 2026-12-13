@@ -2,7 +2,7 @@
 
 Convex is a conversational interface for Codex. The original `./conversations` launcher remains available.
 
-Run `./convex` from this checkout, or invoke it by absolute path in any project. It uses the current directory and the usual Codex account, settings, permissions and history. Use `CODEX_CONVERSATIONS=0 ./convex` to compare with the upstream presentation.
+Examples use `./convex` from a source checkout. In a release, use `bin/convex` or the installed `convex` command. It uses the current directory and the usual Codex account, settings, permissions and history. Use `CODEX_CONVERSATIONS=0 ./convex` to compare with the upstream presentation.
 
 ## Accounts
 
@@ -31,7 +31,22 @@ Use `./convex work login` to create a new account. Only existing accounts take p
 - During a turn, one row between the activity status and the input stays blank until a tip appears. Copy feedback appears above the status. Use `/ps` to inspect them.
 - Press **Enter** or click **↑** beside an idle draft to send. Use Up to recall a prompt. Double Esc no longer rewinds a conversation.
 
+## Releases
+
+Build on Apple Silicon from a clean, pushed commit with [GitHub CLI](https://cli.github.com/) installed. The tag combines the Codex version and a Convex revision. For example, to publish revision 2 of Codex 0.177.3, run
+
+```sh
+./convex --package 2
+gh release create v0.177.3-2 -R AirswitchAsa/convex --target "$(git rev-parse HEAD)" --latest \
+  --title "Convex 0.177.3-2" --notes "Apple Silicon build based on Codex 0.177.3. Not notarized." \
+  dist/v0.177.3-2/*.tar.gz dist/v0.177.3-2/SHA256SUMS
+```
+
+The first command builds locally, verifies the upstream runtime, tests the extracted archive and writes its checksum. Only the second command publishes. Increment the revision for each release on the same base. When updating Codex, reset the revision to 1 and refresh the Apple Silicon runtime digest in [package-convex.sh](scripts/package-convex.sh).
+
 ## Iterating
+
+Install [rustup](https://rustup.rs/) and the [Codex build prerequisites](docs/install.md), then run `./convex` from the checkout. The first launch builds from source.
 
 Run `./convex --build` after edits and `./convex --test` for focused checks. Both commands use the Rust workspace lockfile. A fresh checkout needs the pinned Rust toolchain on PATH. The launcher also recognizes the workspace-local toolchain under `codex-rs/target/local`.
 
