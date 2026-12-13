@@ -50,6 +50,7 @@ const TERMINAL_TITLE_ACTION_REQUIRED_PREFIX_HIDDEN: &str = "[ . ] Action Require
 /// refresh pass compute those shared concerns once, then render both surfaces
 /// from the same selection set.
 struct StatusSurfaceSelections {
+    show_branch_in_header: bool,
     status_line_items: Vec<StatusLineItem>,
     invalid_status_line_items: Vec<String>,
     terminal_title_items: Vec<TerminalTitleItem>,
@@ -58,7 +59,8 @@ struct StatusSurfaceSelections {
 
 impl StatusSurfaceSelections {
     fn uses_git_branch(&self) -> bool {
-        self.status_line_items.contains(&StatusLineItem::GitBranch)
+        self.show_branch_in_header
+            || self.status_line_items.contains(&StatusLineItem::GitBranch)
             || self
                 .terminal_title_items
                 .contains(&TerminalTitleItem::GitBranch)
@@ -112,12 +114,35 @@ impl ChatWidget {
         let (terminal_title_items, invalid_terminal_title_items) =
             self.terminal_title_items_with_invalids();
         let mut status_line_items = status_line_items;
+        let convex = crate::conversation::enabled() && self.dot_room.is_none();
+        let show_branch_in_header =
+            convex && status_line_items.contains(&StatusLineItem::GitBranch);
+        if convex {
+            status_line_items.retain(|item| {
+                !matches!(
+                    item,
+                    StatusLineItem::ModelWithReasoning
+                        | StatusLineItem::ModelName
+                        | StatusLineItem::Reasoning
+                        | StatusLineItem::CurrentDir
+                        | StatusLineItem::ProjectRoot
+                        | StatusLineItem::GitBranch
+                        | StatusLineItem::ContextWindowSize
+                        | StatusLineItem::ContextUsed
+                        | StatusLineItem::FiveHourLimit
+                        | StatusLineItem::WeeklyLimit
+                        | StatusLineItem::ThreadName
+                        | StatusLineItem::ThreadTitle
+                )
+            });
+        }
         let mut terminal_title_items = terminal_title_items;
         if self.dot_room.is_some() {
             status_line_items.retain(|item| visible_in_dot(item.preview_item()));
             terminal_title_items.retain(|item| item.preview_item().is_none_or(visible_in_dot));
         }
         StatusSurfaceSelections {
+            show_branch_in_header,
             status_line_items,
             invalid_status_line_items,
             terminal_title_items,
@@ -487,6 +512,9 @@ impl ChatWidget {
             .status_line
             .clone()
             .unwrap_or_else(|| {
+                if crate::conversation::enabled() {
+                    return Vec::new();
+                }
                 DEFAULT_STATUS_LINE_ITEMS
                     .iter()
                     .map(ToString::to_string)
@@ -1067,15 +1095,84 @@ impl ChatWidget {
         }
     }
 
+    pub(crate) fn conversation_branch(&self) -> Option<&str> {
+        self.status_line_branch.as_deref()
+    }
+
+    pub(crate) fn conversation_limits(&self) -> crate::conversation::Usage {
+        let limits = self.rate_limit_snapshots_by_limit_id.get("codex");
+        let local_time = |secs| {
+            chrono::DateTime::from_timestamp(secs, 0).map(|dt| dt.with_timezone(&chrono::Local))
+        };
+        let window = |label| {
+            let (window, _) = find_codex_window(limits?, label)?;
+            window
+                .used_percent
+                .is_finite()
+                .then(|| crate::conversation::UsageWindow {
+                    used: window.used_percent.clamp(0.0, 100.0).round() as i64,
+                    reset: window.resets_at_unix.and_then(local_time),
+                })
+        };
+        crate::conversation::Usage {
+            five_hour: window("5h"),
+            week: window("weekly"),
+            next_expiry: self
+                .next_reset_credit_expiry
+                .and_then(local_time)
+                .filter(|date| *date > chrono::Local::now()),
+            resets: self
+                .available_rate_limit_reset_credits
+                .filter(|count| *count > 0),
+        }
+    }
+
+    pub(crate) fn conversation_info(
+        &self,
+        usage: crate::conversation::Usage,
+    ) -> crate::conversation::SessionInfo<'_> {
+        let context_tokens = self
+            .status_line_context_window_size()
+            .filter(|size| !self.token_usage_pending && *size > 0)
+            .map(|size| {
+                let used = self
+                    .token_info
+                    .as_ref()
+                    .map_or(0, |info| info.last_token_usage.tokens_in_context_window());
+                (used, size)
+            });
+        let model = self.accepted_model();
+        let effort = self.accepted_reasoning_effort_ref().or_else(|| {
+            self.model_catalog
+                .models()
+                .iter()
+                .find(|preset| {
+                    preset.model == model && !preset.supported_reasoning_efforts.is_empty()
+                })
+                .map(|preset| &preset.default_reasoning_effort)
+        });
+        crate::conversation::SessionInfo {
+            model: self.model_display_name_for(model),
+            effort: effort.map(ReasoningEffortConfig::as_str),
+            context: self.status_line_context_used_percent(),
+            context_tokens,
+            usage,
+        }
+    }
+
     fn status_model_display_name(&self) -> String {
         let (model, _) = self.selected_model_and_effort();
         self.model_display_name_for(&model).to_owned()
     }
 
     pub(super) fn accepted_reasoning_effort(&self) -> Option<ReasoningEffortConfig> {
+        self.accepted_reasoning_effort_ref().cloned()
+    }
+
+    fn accepted_reasoning_effort_ref(&self) -> Option<&ReasoningEffortConfig> {
         self.cloud_picker_selection.as_ref().map_or_else(
-            || self.effective_reasoning_effort(),
-            |selection| selection.effort.clone(),
+            || self.effective_reasoning_effort_ref(),
+            |selection| selection.effort.as_ref(),
         )
     }
 

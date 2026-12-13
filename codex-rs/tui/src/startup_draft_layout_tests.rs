@@ -3,6 +3,38 @@
 use super::*;
 
 #[test]
+fn conversation_startup_keeps_the_draft_on_the_live_input_row() {
+    crate::conversation::with_enabled(|| {
+        let mut pump = crate::startup_draft::tests::quiet_startup_test_pump();
+        pump.motion = crate::motion::MotionMode::Reduced;
+        pump.bottom_pane
+            .set_composer_text("early draft".into(), Vec::new(), Vec::new());
+        let area = Rect::new(12, 0, 96, 32);
+        for (action, label) in [
+            (StartupDraftSessionAction::New, "starting…"),
+            (StartupDraftSessionAction::Resume, "resuming chat…"),
+            (StartupDraftSessionAction::Fork, "forking chat…"),
+        ] {
+            pump.session_action = action;
+            let layout = OwnedStartupLayout::new(&pump);
+            let mut buffer = Buffer::empty(area);
+            layout.render(area, &mut buffer);
+            let rows: Vec<String> = buffer
+                .content
+                .chunks(usize::from(area.width))
+                .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+                .collect();
+            assert!(rows.iter().any(|row| row.trim() == "c o n v e x"));
+            assert!(!rows.iter().any(|row| row.contains("OpenAI Codex")));
+            assert_eq!(rows[28].trim_end(), "> early draft");
+            assert!(rows[30].contains(label));
+            assert_eq!(layout.cursor_pos(area).unwrap().1, 28);
+            assert!(layout.next_frame.get().is_none());
+        }
+    });
+}
+
+#[test]
 fn owned_startup_keeps_the_live_bottom_geometry() {
     let mut pump = crate::startup_draft::tests::quiet_startup_test_pump();
     pump.bottom_pane.set_status_line_enabled(/*enabled*/ true);
@@ -23,6 +55,8 @@ fn owned_startup_keeps_the_live_bottom_geometry() {
             (area.x..area.right())
                 .map(|x| buffer[(x, y)].symbol())
                 .collect::<String>()
+                .trim_end()
+                .to_owned()
         })
         .collect::<Vec<_>>()
         .join("\n");

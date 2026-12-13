@@ -222,6 +222,7 @@ use backend_threads::BackendThreads;
 pub(crate) mod backend_selection;
 pub(crate) mod backend_sessions;
 mod background_requests;
+mod chat_strip;
 mod cloud_environments;
 mod cloud_switch_wait;
 mod dynamic_tool_tasks;
@@ -258,6 +259,7 @@ mod archived_thread;
 mod clipboard;
 mod footer_selection;
 mod native_history;
+mod open_local_file;
 mod owned_transcript;
 mod pending_interactive_replay;
 mod permission_shortcuts;
@@ -1019,6 +1021,38 @@ impl App {
             || self.handle_divider_event(tui, &event).await?
             || self.handle_rendered_selection_event(tui, &event)?
         {
+            return Ok(AppRunControl::Continue);
+        }
+        if let TuiEvent::Key(key) = &event
+            && crate::conversation::enabled()
+            && self.overlay.is_none()
+            && key.kind != KeyEventKind::Release
+            && key.modifiers.is_empty()
+            && self
+                .chat_widget
+                .selected_index_for_active_view(crate::conversation::THEME_PICKER)
+                .is_some()
+            && crate::conversation::adjust_width(
+                key.code,
+                self.conversation_area(tui.terminal.last_known_screen_size.into()),
+                self.local_settings.tui.max_conversation_width,
+            )
+        {
+            tui.frame_requester().schedule_frame();
+            return Ok(AppRunControl::Continue);
+        }
+        if let TuiEvent::Mouse(mouse) = &event
+            && crate::conversation::enabled()
+            && self.overlay.is_none()
+            && !self.reconnect.offline
+            && self.chat_widget.click_conversation_picker(*mouse)
+        {
+            return Ok(AppRunControl::Continue);
+        }
+        if let TuiEvent::Mouse(mouse) = &event
+            && let Some(action) = self.chat_strip_click(tui, *mouse)
+        {
+            Box::pin(self.activate_chat_strip(tui, app_server, action)).await;
             return Ok(AppRunControl::Continue);
         }
         if self.workspace_center_owns_input() {

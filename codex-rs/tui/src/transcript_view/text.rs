@@ -16,6 +16,8 @@ pub(super) mod blocks;
 pub(super) mod images;
 #[path = "text_logical.rs"]
 mod logical;
+#[path = "prompt_block.rs"]
+mod prompt_block;
 
 #[path = "text_tabs.rs"]
 mod tabs;
@@ -47,6 +49,7 @@ use crate::wrapping::RtOptions;
 use crate::wrapping::WrappedLine;
 use crate::wrapping::adaptive_wrap_line_to_width;
 use crate::wrapping::word_wrap_line_with_source;
+use crate::wrapping::wrap_message_prose;
 use logical::LogicalLine;
 use logical::logical_lines;
 use ratatui::text::Line;
@@ -64,6 +67,7 @@ pub(crate) struct TextLayout {
     pub(crate) embedded_images: Vec<(usize, u16, Arc<crate::transcript_image::TranscriptImage>)>,
     dot_source: Option<Arc<dyn crate::history_cell::HistoryCell>>,
     pub(super) dot_frame: Option<crate::dot::irc::MessageFrame>,
+    prompt_inset: Option<u16>,
     logical: Vec<LogicalLine>,
     text: String,
     rows: Vec<TextRow>,
@@ -254,7 +258,13 @@ impl TextLayout {
                 let frame = self.dot_frame.as_ref()?;
                 Self::from_dot_source(cell, width, frame.protocol, frame.cell_size)
             })
-            .unwrap_or_else(|| Self::from_logical(self.logical.clone(), width));
+            .unwrap_or_else(|| {
+                if self.prompt_inset.is_some() {
+                    Self::from_prompt_lines(self.logical.clone(), width)
+                } else {
+                    Self::from_logical(self.logical.clone(), width)
+                }
+            });
         layout.has_markdown_images = self.has_markdown_images;
         images::place(&mut layout, images);
         if let Some(control) = &self.disclosure_control {
@@ -818,8 +828,13 @@ impl TextLayout {
         for (screen_row, row) in self.visible_rows(area, start_row) {
             let mut row_area =
                 Rect::new(area.x, area.y + screen_row, area.width, /*height*/ 1);
+            if let Some(inset) = self.prompt_inset
+                && (row.line_end.is_some() || !row.source.is_empty())
+            {
+                row_area = prompt_block::paint(row_area, buf, inset);
+            }
             buf.set_style(row_area, row.line.line.style);
-            row_area.width = row.content_width;
+            row_area.width = row_area.width.min(row.content_width);
             // The layout has already wrapped each row. Only links need the paragraph's
             // projection into terminal columns.
             let line = row.painted_line();
@@ -1044,10 +1059,12 @@ impl TextLayout {
         start_row: usize,
     ) {
         for (screen_row, row) in self.visible_rows(area, start_row) {
+            let right =
+                usize::from(self.prompt_inset.unwrap_or_default()) + usize::from(row.content_width);
             if let Some(visual) = &row.visual {
                 for (column, bytes) in visual.offsets.iter().enumerate() {
                     let x = row.first_column + column;
-                    if x < usize::from(row.content_width)
+                    if x < right
                         && row.source.start + bytes.start < range.end
                         && row.source.start + bytes.end > range.start
                     {
@@ -1064,9 +1081,7 @@ impl TextLayout {
                 let start = row.source.start + offset;
                 let width = row.tabs.grapheme_width(offset, grapheme);
                 if start < range.end && start + grapheme.len() > range.start {
-                    for selected_column in
-                        column..(column + width).min(usize::from(row.content_width))
-                    {
+                    for selected_column in column..(column + width).min(right) {
                         buf[(area.x + selected_column as u16, area.y + screen_row)]
                             .set_style(Style::default().add_modifier(Modifier::REVERSED));
                     }
@@ -1236,6 +1251,7 @@ impl TextLayout {
             embedded_images: Vec::new(),
             dot_source: None,
             dot_frame: None,
+            prompt_inset: None,
             logical,
             text,
             mapping_bytes: rows
@@ -1291,6 +1307,15 @@ fn layout_line(logical: &LogicalLine, text_start: usize, width: u16) -> Vec<Text
         tabs::wrap_line(&logical, usize::from(content_width))
     } else {
         let wrapped = match logical.wrap_policy {
+            LineWrapPolicy::Word | LineWrapPolicy::UrlAware
+                if crate::conversation::enabled()
+                    && logical.origin.message
+                    && logical.origin.copy.as_ref().is_none_or(|copy| {
+                        !copy.code && copy.code_source.is_none() && copy.table.is_none()
+                    }) =>
+            {
+                wrap_message_prose(&line.line, options)
+            }
             LineWrapPolicy::Word => word_wrap_line_with_source(&line.line, options),
             LineWrapPolicy::UrlAware => adaptive_wrap_line_to_width(&line.line, options),
             LineWrapPolicy::Hard => hard_wrap_line(&line.line, options),

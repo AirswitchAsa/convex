@@ -6,17 +6,34 @@ use super::*;
 
 impl ChatComposer {
     pub(crate) fn agents_navigation_key_available(&self) -> bool {
-        let move_left = if self.draft.textarea.is_vim_normal_mode() {
-            &self.vim_normal_keymap.move_left
-        } else {
-            &self.editor_keymap.move_left
+        self.pane_arrow_bound(KeyCode::Left)
+    }
+
+    fn pane_arrow_bound(&self, arrow: KeyCode) -> bool {
+        let keys = match (self.draft.textarea.is_vim_normal_mode(), arrow) {
+            (true, KeyCode::Left) => &self.vim_normal_keymap.move_left,
+            (true, KeyCode::Right) => &self.vim_normal_keymap.move_right,
+            (false, KeyCode::Left) => &self.editor_keymap.move_left,
+            (false, KeyCode::Right) => &self.editor_keymap.move_right,
+            _ => return false,
         };
-        move_left.is_pressed(KeyCode::Left.into())
+        keys.is_pressed(arrow.into())
+    }
+
+    pub(in crate::bottom_pane) fn pane_arrow_available(&self, arrow: KeyCode) -> bool {
+        self.pane_arrow_bound(arrow)
+            && self.empty_prompt_navigation_available()
+            && self.footer_mode() == FooterMode::ComposerEmpty
+            && !self.blocks_direct_input
+            && !self.image_paste_is_current()
     }
 
     pub(super) fn agents_navigation_available(&self) -> bool {
+        self.agents_navigation_key_available() && self.empty_prompt_navigation_available()
+    }
+
+    fn empty_prompt_navigation_available(&self) -> bool {
         self.command_center_enabled
-            && self.agents_navigation_key_available()
             && self.has_focus
             && self.draft.input_enabled
             && self.slash_commands_enabled()

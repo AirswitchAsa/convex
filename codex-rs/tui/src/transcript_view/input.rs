@@ -26,6 +26,7 @@ pub(crate) enum ViewAction {
     Changed,
     ExitSelectMode,
     Copy(String),
+    CopyBlock(String),
     CopyOnSelect(String),
     PrimarySelection(String),
     CopyAndFollow(String),
@@ -127,6 +128,7 @@ impl TranscriptView {
             ViewAction::Changed
             | ViewAction::ExitSelectMode
             | ViewAction::Copy(_)
+            | ViewAction::CopyBlock(_)
             | ViewAction::CopyAndFollow(_)
             | ViewAction::OpenAgent(_)
             | ViewAction::OpenDocument(_)

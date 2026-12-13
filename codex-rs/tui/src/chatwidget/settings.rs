@@ -523,14 +523,22 @@ impl ChatWidget {
     }
 
     pub(super) fn effective_reasoning_effort(&self) -> Option<ReasoningEffortConfig> {
-        if !self.collaboration_modes_enabled() {
-            return self.current_collaboration_mode.reasoning_effort();
+        self.effective_reasoning_effort_ref().cloned()
+    }
+
+    pub(super) fn effective_reasoning_effort_ref(&self) -> Option<&ReasoningEffortConfig> {
+        if self.collaboration_modes_enabled()
+            && let Some(effort) = self
+                .active_collaboration_mask
+                .as_ref()
+                .and_then(|mask| mask.reasoning_effort.as_ref())
+        {
+            return effort.as_ref();
         }
-        let current_effort = self.current_collaboration_mode.reasoning_effort();
-        self.active_collaboration_mask
+        self.current_collaboration_mode
+            .settings
+            .reasoning_effort
             .as_ref()
-            .and_then(|mask| mask.reasoning_effort.clone())
-            .unwrap_or(current_effort)
     }
 
     pub(crate) fn effective_collaboration_mode(&self) -> CollaborationMode {

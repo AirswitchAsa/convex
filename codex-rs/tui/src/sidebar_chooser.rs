@@ -703,7 +703,12 @@ pub(crate) fn paint(
             line.render(content, buf);
         }
     };
-    paint(2, Line::from("Open in sidebar").bold());
+    let heading = if crate::conversation::enabled() {
+        "Sidecar"
+    } else {
+        "Open in sidebar"
+    };
+    paint(2, Line::from(heading).bold());
     if waiting {
         for (offset, text) in (FIRST_CHOICE_ROW..).zip(textwrap::wrap(
             "You can start a side chat after your first message in the main chat.",

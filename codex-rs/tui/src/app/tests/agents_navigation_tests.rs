@@ -16,6 +16,108 @@ pub(super) async fn start_agent_thread_pair(
 }
 
 #[tokio::test]
+async fn conversation_arrows_follow_empty_drafts_and_keep_the_header_on_the_parent() -> Result<()> {
+    let run = async {
+        let (mut app, mut tui, mut server, mut events) = Box::pin(live_app()).await?;
+        enable_side_retention(&mut app)?;
+        app.local_settings.tui.animations = false;
+        tui.set_owned_screen(true)?;
+        let (parent, child) = start_agent_thread_pair(&mut app, &mut server).await?;
+        drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
+        app.open_agents_overview(&server);
+        assert!(app.workspace_center_owns_input());
+        app.chat_widget.insert_str("keep this");
+        app.handle_workspace_key(&mut tui, &mut server, KeyCode::Right.into())
+            .await;
+        assert!(!app.agents_overview.workspace.is_open());
+        assert_eq!(app.chat_widget.composer_text_with_pending(), "keep this");
+        app.chat_widget.apply_external_edit(String::new());
+        app.open_agents_overview(&server);
+        boxed_future!(app.handle_event(
+            &mut tui,
+            &mut server,
+            AppEvent::SelectAgentsOverviewThread { thread_id: parent }
+        ))
+        .await?;
+        assert!(!app.agents_overview.workspace.is_open());
+        assert!(
+            app.handle_side_focus_key(&mut tui, &mut server, KeyCode::Right.into())
+                .await
+        );
+        assert!(app.focused_sidebar_chooser(&tui));
+        let size = Size::new(156, 30);
+        side_frame(&mut app, &mut tui, size)?;
+        let panel = app.conversation_frame.panel_area().unwrap();
+        assert_eq!(
+            tui.terminal.previous_buffer()[(panel.right() - 3, panel.y)].symbol(),
+            "›"
+        );
+        assert!(
+            app.handle_side_focus_key(&mut tui, &mut server, KeyCode::Left.into())
+                .await
+        );
+        assert!(app.sidebar_is_hidden());
+        app.threads
+            .side_threads
+            .insert(child, SideThreadState::new(parent));
+        app.select_agent_thread(&mut tui, &mut server, child)
+            .await?;
+        drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
+
+        let before = side_frame(&mut app, &mut tui, size)?;
+        let panes = app.conversation_frame.side_pane().unwrap();
+        assert_eq!(panes.passive_thread, parent);
+        let header = before.lines().next().unwrap();
+        assert!(header.find("Chats").unwrap() < usize::from(panes.divider));
+        assert_eq!(before.matches(" Chats ").count(), 1);
+        assert!(
+            before
+                .lines()
+                .any(|row| row.matches("context ").count() == 2)
+        );
+        app.chat_widget.insert_str("side draft");
+        assert!(
+            !app.handle_side_focus_key(&mut tui, &mut server, KeyCode::Left.into())
+                .await
+        );
+        assert_eq!(app.chat_widget.composer_text_with_pending(), "side draft");
+        app.chat_widget.apply_external_edit(String::new());
+        assert!(
+            app.handle_side_focus_key(&mut tui, &mut server, KeyCode::Left.into())
+                .await
+        );
+        drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
+        assert_eq!(app.current_displayed_thread_id(), Some(parent));
+        assert!(app.sidebar_is_hidden());
+        let hidden = side_frame(&mut app, &mut tui, size)?;
+        assert!(hidden.lines().next().unwrap().contains("Sidecar"));
+        assert!(app.conversation_frame.side_pane().is_none());
+        app.chat_widget.insert_str("unsent");
+        assert!(
+            !app.handle_side_focus_key(&mut tui, &mut server, KeyCode::Right.into())
+                .await
+        );
+        assert_eq!(app.chat_widget.composer_text_with_pending(), "unsent");
+        app.chat_widget.apply_external_edit(String::new());
+        assert!(
+            app.handle_side_focus_key(&mut tui, &mut server, KeyCode::Right.into())
+                .await
+        );
+        assert_eq!(app.current_displayed_thread_id(), Some(child));
+        drain_app_events(&mut app, &mut tui, &mut server, &mut events).await?;
+        let restored = side_frame(&mut app, &mut tui, size)?;
+        assert_eq!(
+            restored.lines().next().unwrap().find("Chats"),
+            header.find("Chats")
+        );
+        server.shutdown().await?;
+        Ok(())
+    };
+    tokio::pin!(run);
+    std::future::poll_fn(|cx| crate::conversation::with_enabled(|| run.as_mut().poll(cx))).await
+}
+
+#[tokio::test]
 async fn passive_parent_receives_late_branch_headline_and_copy_feedback_once() -> Result<()> {
     use crate::bottom_pane::StatusLineItem;
     use crate::chatwidget::KeyEventAction::CopyLastResponse;

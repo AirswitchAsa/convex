@@ -38,6 +38,7 @@ enum PointerResult {
 
 enum SidebarAction {
     StepTab(isize),
+    OpenDocument(uuid::Uuid),
     ActivateTab(SidebarTab),
     CloseTab(SidebarTab),
     OpenChooser,
@@ -65,6 +66,17 @@ impl App {
                     let result = match action {
                         SidebarAction::StepTab(step) => {
                             self.step_sidebar_tab(tui, server, step).await
+                        }
+                        SidebarAction::OpenDocument(id) => {
+                            if let Some(doc) =
+                                self.sidebar().and_then(|pane| pane.documents.get(&id))
+                                && Box::pin(doc.open_in_default_app(server, &self.app_event_tx))
+                                    .await
+                            {
+                                return true;
+                            }
+                            self.activate_sidebar_tab(tui, server, SidebarTab::Document(id))
+                                .await
                         }
                         SidebarAction::ActivateTab(id) => {
                             self.activate_sidebar_tab(tui, server, id).await
@@ -198,6 +210,9 @@ impl App {
                                 SidebarAction::CloseTab(id)
                             }
                             (MouseButton::Left, TabTarget::Add) => SidebarAction::OpenChooser,
+                            (MouseButton::Left, TabTarget::Tab(SidebarTab::Document(id))) => {
+                                SidebarAction::OpenDocument(id)
+                            }
                             (
                                 MouseButton::Left,
                                 TabTarget::Tab(id) | TabTarget::Overflow { tab: id, .. },

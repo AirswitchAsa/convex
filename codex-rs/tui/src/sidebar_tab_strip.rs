@@ -69,7 +69,11 @@ impl<'a, Id: Copy + Eq> TabStrip<'a, Id> {
             let count = usize::from((space + TAB_GAP) / (width + TAB_GAP)).min(self.ids.len());
             // Use spare space for the extra close cells without reducing the number of tabs.
             let room_per_tab = (space + TAB_GAP) / count as u16 - TAB_GAP;
-            let width = (width + CLOSE_WIDTH - 1).min(room_per_tab);
+            let width = if crate::conversation::enabled() {
+                room_per_tab.min(MAX_TAB_WIDTH + CLOSE_WIDTH)
+            } else {
+                (width + CLOSE_WIDTH - 1).min(room_per_tab)
+            };
             let start = self
                 .selected_index()
                 .map_or(0, |index| (index + 1).saturating_sub(count));
@@ -172,7 +176,14 @@ impl<'a, Id: Copy + Eq> TabStrip<'a, Id> {
                         (true, TabState::Inactive | TabState::Absent) => hover,
                         (false, _) => style(add_state),
                     };
-                    paint_control("+", rect, add, buf);
+                    let glyph = if !crate::conversation::enabled() {
+                        "+"
+                    } else if add_state == TabState::Absent {
+                        "≡"
+                    } else {
+                        "↻"
+                    };
+                    paint_control(glyph, rect, add, buf);
                 }
                 TabTarget::Hide => paint_toggle("›", rect, hovered, buf),
             }
@@ -183,6 +194,14 @@ impl<'a, Id: Copy + Eq> TabStrip<'a, Id> {
 
 /// Paint a sidebar visibility control using the same style in open and collapsed layouts.
 pub(crate) fn paint_toggle(glyph: &str, area: Rect, hovered: bool, buf: &mut Buffer) {
+    if crate::conversation::enabled() {
+        let style = if hovered {
+            crate::conversation::hovered_button_style()
+        } else {
+            crate::conversation::button_style(false)
+        };
+        return paint_control(glyph, area, style, buf);
+    }
     let normal = crate::style::secondary_text_style()
         .bg(Color::Reset)
         .not_underlined()

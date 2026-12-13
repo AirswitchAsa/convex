@@ -10,6 +10,8 @@ use crate::transcript_image::PreviewKind;
 use crate::transcript_image::TranscriptImage;
 use crate::transcript_view::image_requests::Request;
 use crate::transcript_view::image_requests::TranscriptImages;
+use ratatui::style::Stylize;
+use ratatui::text::Span;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -18,6 +20,7 @@ pub(super) struct InlineImage {
     label: Range<usize>,
     request: Request,
     image: Option<Arc<TranscriptImage>>,
+    thumbnail: Option<Arc<image::RgbaImage>>,
     // First row measured from the end, so prepending a spacer preserves the placement.
     region: Option<(usize, u16)>,
 }
@@ -34,7 +37,7 @@ pub(in crate::transcript_view) fn retained_bytes(layout: &TextLayout) -> usize {
 pub(in crate::transcript_view) fn attach(
     layout: &mut TextLayout,
     reply: &Arc<dyn HistoryCell>,
-    protocol: ImageProtocol,
+    protocol: Option<ImageProtocol>,
     cell_size: Option<(u32, u32)>,
     cache: &mut TranscriptImages,
 ) {
@@ -65,6 +68,7 @@ pub(in crate::transcript_view) fn attach(
             images.push(InlineImage {
                 label,
                 image: cache.fitted(&request, columns),
+                thumbnail: cache.thumbnail(&request),
                 request,
                 region: None,
             });
@@ -128,15 +132,22 @@ pub(in crate::transcript_view) fn regions(
 pub(super) fn label_end_at(layout: &TextLayout, row: usize, column: u16) -> Option<usize> {
     layout.inline_images.iter().find_map(|inline| {
         let (distance, indent) = inline.region?;
-        let image = inline.image.as_ref()?;
+        let width = inline
+            .image
+            .as_ref()
+            .map(|image| image.columns)
+            .or_else(|| inline.thumbnail.as_ref().map(|t| t.width() as u16))?;
         (layout.rows.len().checked_sub(distance) == Some(row)
-            && usize::from(column) >= usize::from(indent) + usize::from(image.columns))
+            && usize::from(column) >= usize::from(indent) + usize::from(width))
         .then_some(inline.label.end)
     })
 }
 
 pub(super) fn place(layout: &mut TextLayout, mut images: Vec<InlineImage>) {
-    if !images.iter().any(|i| i.image.is_some()) {
+    if !images
+        .iter()
+        .any(|i| i.image.is_some() || i.thumbnail.is_some())
+    {
         layout.inline_images = images;
         return;
     }
@@ -150,12 +161,19 @@ pub(super) fn place(layout: &mut TextLayout, mut images: Vec<InlineImage>) {
         let first = layout.rows.len();
         while let Some(inline) = pending.next_if(|i| i.label.start <= end) {
             inline.region = None;
-            let Some(image) = &inline.image else { continue };
-            if !image.fits(
-                available_width(line, layout.width),
-                inline.request.cell_size,
-            ) || layout.text.get(inline.label.clone()).is_none()
+            let available = available_width(line, layout.width);
+            let rows = if let Some(image) = &inline.image
+                && image.fits(available, inline.request.cell_size)
             {
+                image.rows
+            } else if let Some(pixels) = &inline.thumbnail
+                && pixels.width() <= u32::from(available)
+            {
+                pixels.height().div_ceil(2) as u16
+            } else {
+                continue;
+            };
+            if layout.text.get(inline.label.clone()).is_none() {
                 continue;
             }
             append_fragment(layout, line, start, resume, inline.label.start);
@@ -170,8 +188,12 @@ pub(super) fn place(layout: &mut TextLayout, mut images: Vec<InlineImage>) {
             let indent = prefix.width();
             inline.region = Some((layout.rows.len(), indent as u16));
             let mut offset = inline.label.start;
-            for _ in 0..image.rows {
-                layout.insert_presentation_row(layout.rows.len(), offset, indent, prefix.clone());
+            for row in 0..rows {
+                let mut painted = prefix.clone();
+                if let Some(pixels) = &inline.thumbnail {
+                    painted.spans.extend(pixel_row(pixels, u32::from(row) * 2));
+                }
+                layout.insert_presentation_row(layout.rows.len(), offset, indent, painted);
                 prefix = &line.subsequent_indent;
                 offset = inline.label.end;
             }
@@ -197,6 +219,18 @@ pub(super) fn place(layout: &mut TextLayout, mut images: Vec<InlineImage>) {
         }
     }
     layout.inline_images = images;
+}
+
+fn pixel_row(pixels: &image::RgbaImage, y: u32) -> impl Iterator<Item = Span<'static>> + '_ {
+    let paper = crate::terminal_palette::default_bg().unwrap_or_default();
+    let color = move |x, y| {
+        let color = pixels.get_pixel_checked(x, y).map_or(paper, |pixel| {
+            let [r, g, b, alpha] = pixel.0;
+            crate::color::blend((r, g, b), paper, f32::from(alpha) / 255.)
+        });
+        crate::terminal_palette::best_color(color)
+    };
+    (0..pixels.width()).map(move |x| "▀".fg(color(x, y)).bg(color(x, y + 1)))
 }
 
 fn append_fragment(

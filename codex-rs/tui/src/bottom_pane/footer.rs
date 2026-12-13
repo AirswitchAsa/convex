@@ -203,7 +203,7 @@ pub(crate) fn toggle_shortcut_mode(
 }
 
 pub(crate) fn esc_hint_mode(current: FooterMode, is_task_running: bool) -> FooterMode {
-    if is_task_running {
+    if is_task_running || crate::conversation::enabled() {
         current
     } else {
         FooterMode::EscHint

@@ -101,6 +101,9 @@ pub(crate) fn shortcut_hud_style() -> Style {
 
 /// Submitted prompts use a lighter fill than the editable composer in either theme.
 pub(crate) fn history_prompt_style() -> Style {
+    if crate::conversation::colors().is_some() {
+        return Style::default().bg(crate::conversation::tint(0.13));
+    }
     let Some(background) = default_bg() else {
         return history_prompt_fallback(effective_stdout_color_level());
     };
@@ -241,6 +244,9 @@ pub(crate) fn quiet_workspace_style() -> Style {
 }
 
 pub(crate) fn selection_style() -> Style {
+    if crate::conversation::colors().is_some() {
+        return crate::conversation::hovered_button_style().not_reversed();
+    }
     contrast::selection_style(default_bg(), effective_stdout_color_level())
 }
 
@@ -262,6 +268,9 @@ pub(crate) fn hover_style(style: Style) -> Style {
 /// Resolve emphasis on the shaded prompt surface, including its quantized background.
 #[allow(dead_code, reason = "Used by later layers of the TUI refresh stack.")]
 pub(crate) fn user_message_accent_color() -> Color {
+    if crate::conversation::enabled() {
+        return accent_color();
+    }
     user_message_accent_color_for(default_bg(), effective_stdout_color_level())
 }
 
@@ -329,7 +338,9 @@ pub(crate) fn accent_style_for(terminal_bg: Option<(u8, u8, u8)>) -> Style {
 }
 
 fn accent_color_for(terminal_bg: Option<(u8, u8, u8)>) -> Color {
-    let preferred = if terminal_bg.is_some_and(is_light) {
+    let preferred = if crate::conversation::enabled() {
+        crate::conversation::accent_rgb()
+    } else if terminal_bg.is_some_and(is_light) {
         LIGHT_BG_ACCENT_RGB
     } else {
         UI_ACCENT

@@ -20,6 +20,9 @@
 //! Pending WSL image pastes track disjoint edits, preserve selection and guard submission.
 //! The live voice strip renders after effort ignition, followed by the Astra sparkle when eligible.
 //! Owned transcripts keep persistent status below the composer and hints on a separate final row.
+//! In conversation mode the session row sits below both input borders. A final row stays
+//! available for transient hints when space permits, so a short message leaves the draft in place.
+//! The model button and send arrow use the same rectangles for painting and clicks.
 //! Shortcut help opens a grouped action list above the composer and can switch to a keyboard.
 //! Its close hint replaces the final shortcuts row so input and persistent status stay anchored.
 //! Escape dismisses visible shortcut help before editing, transcript backtracking, or interruption.
@@ -162,7 +165,9 @@
 //! # Submission and Prompt Expansion
 //!
 //! Multiline pastes continue blockquote prefixes.
-//! `Enter` submits immediately. `Tab` requests queuing while a task is running; if no task is
+//! Clicking the arrow submits an idle draft on release if the text and target are unchanged.
+//! `Enter` submits immediately.
+//! `Tab` requests queuing while a task is running; if no task is
 //! running, `Tab` submits just like Enter so input is never dropped.
 //! Submit and queue bindings act only on fresh key presses; repeated events are consumed so a held
 //! key cannot dispatch a preserved draft after another input layer closes.
@@ -445,6 +450,7 @@ mod history_search;
 mod image_paste;
 mod inline_input;
 mod mouse;
+mod send_button;
 pub(crate) use mouse::ClipboardPasteTarget;
 mod passive_hints;
 mod paste_input;
@@ -686,6 +692,7 @@ pub(crate) struct ChatComposer {
     has_focus: bool,
     frame_requester: Option<FrameRequester>,
     sparkle: sparkle::Sparkle,
+    send_button: send_button::SendButton,
     effort_tier: Option<EffortTier>,
     effort_animation_style: Option<IgnitionStyle>,
     effort_ignition: Option<EffortIgnition>,
@@ -870,6 +877,7 @@ impl ChatComposer {
             has_focus: has_input_focus,
             frame_requester: None,
             sparkle: sparkle::Sparkle::default(),
+            send_button: Default::default(),
             effort_tier: None,
             effort_animation_style: None,
             effort_ignition: None,
@@ -4763,6 +4771,7 @@ impl ChatComposer {
         let ComposerLayout {
             status,
             composer: composer_rect,
+            session,
             remote_images: remote_images_rect,
             thumbnails,
             textarea: textarea_rect,
@@ -4846,7 +4855,8 @@ impl ChatComposer {
                     render_footer_line(hint_rect, buf, line);
                 } else {
                     let footer_props = self.hint_footer_props();
-                    let show_cycle_hint = !self.popup_active()
+                    let show_cycle_hint = session.is_none()
+                        && !self.popup_active()
                         && !self.blocks_direct_input
                         && self.draft.input_enabled
                         && !footer_props.is_task_running
@@ -4855,7 +4865,7 @@ impl ChatComposer {
                         footer_props.mode == FooterMode::ComposerEmpty && !self.is_in_paste_burst();
                     let show_queue_hint = footer_props.mode == FooterMode::ComposerHasDraft
                         && footer_props.is_task_running;
-                    let status_line_active = self.footer.status_line_enabled;
+                    let status_line_active = self.footer.status_line_enabled || session.is_some();
                     let left_mode_indicator = if status_line_active {
                         None
                     } else {
@@ -4948,10 +4958,19 @@ impl ChatComposer {
             selection.register(status.intersection(buf.area), changed);
             selection.register(footer_rect.intersection(buf.area), changed);
         }
-        let style = user_message_style();
+        let conversation = crate::conversation::enabled() && options.separate_status_line;
+        let style = if conversation {
+            Style::default()
+        } else {
+            user_message_style()
+        };
         let mut block = Block::default().style(style);
         // Mark the padding without guessing a fill that could hide the terminal's cursor.
-        if style.bg.is_none() && !textarea_rect.is_empty() {
+        if conversation {
+            block = block
+                .borders(Borders::TOP | Borders::BOTTOM)
+                .border_style(crate::style::table_separator_style());
+        } else if style.bg.is_none() && !textarea_rect.is_empty() {
             let gray = crate::terminal_palette::best_color((128, 128, 128));
             if gray != Color::Reset {
                 block = block
@@ -4960,6 +4979,14 @@ impl ChatComposer {
             }
         }
         block.render(composer_rect, buf);
+        self.paint_controls(
+            composer_rect,
+            session,
+            textarea_rect,
+            buf,
+            options,
+            conversation && mask_char.is_none(),
+        );
         if let Some(previews) = options.image_previews {
             previews.render(
                 thumbnails,
@@ -4988,6 +5015,8 @@ impl ChatComposer {
             let prompt = if self.draft.input_enabled {
                 if self.draft.is_bash_mode {
                     Span::from("!").light_red().bold()
+                } else if conversation {
+                    ">".fg(crate::conversation::muted()).bold()
                 } else if self.luna_reserve_active {
                     // Reserve keeps one arrow at every reasoning effort; only its foreground changes.
                     "›"
@@ -5067,7 +5096,11 @@ impl ChatComposer {
                 textarea_is_empty = false;
             }
         }
-        if !options.unfocused && (!self.draft.input_enabled || textarea_is_empty) {
+        let show_placeholder =
+            !conversation || self.blocks_direct_input || self.side_conversation_active;
+        if !options.unfocused
+            && (!self.draft.input_enabled || (textarea_is_empty && show_placeholder))
+        {
             let text = if self.draft.input_enabled {
                 self.placeholder_text.as_str().to_string()
             } else {
@@ -5078,7 +5111,11 @@ impl ChatComposer {
                     .to_string()
             };
             if !textarea_rect.is_empty() {
-                let placeholder = Span::from(text).dim();
+                let placeholder = if conversation && self.draft.input_enabled {
+                    Span::from(text).fg(crate::conversation::muted())
+                } else {
+                    Span::from(text).dim()
+                };
                 Line::from(vec![placeholder]).render(textarea_rect.inner(Margin::new(0, 0)), buf);
             }
         }
@@ -5102,7 +5139,8 @@ impl ChatComposer {
                 );
             }
         }
-        if matches!(self.popups.active, ActivePopup::None)
+        if !conversation
+            && matches!(self.popups.active, ActivePopup::None)
             && let Some(ignition) = &self.effort_ignition
             && !ignition.is_finished()
         {
@@ -5125,14 +5163,23 @@ impl ChatComposer {
         }
         drop(state);
         self.render_voice_strip(composer_rect, buf);
-        self.render_sparkle(
-            composer_rect,
-            textarea_rect,
-            self.cursor_pos_with_options(area, options),
-            buf,
-        );
+        if !conversation {
+            self.render_sparkle(
+                composer_rect,
+                textarea_rect,
+                self.cursor_pos_with_options(area, options),
+                buf,
+            );
+        }
         if options.unfocused {
-            buf.set_style(composer_rect, crate::style::quiet_workspace_style());
+            if conversation {
+                buf.set_style(
+                    textarea_rect,
+                    Style::default().fg(crate::conversation::muted()),
+                );
+            } else {
+                buf.set_style(composer_rect, crate::style::quiet_workspace_style());
+            }
         } else if options.footer.is_some_and(|footer| footer.is_interactive) {
             buf.set_style(composer_rect, Style::default().dim());
         }

@@ -127,6 +127,24 @@ pub(crate) fn fullscreen_session_lines(
     detailed: bool,
     mode: HistoryRenderMode,
 ) -> Vec<HyperlinkLine> {
+    if crate::conversation::enabled() && !detailed && mode == HistoryRenderMode::Rich {
+        let header = cell
+            .as_any()
+            .downcast_ref::<SessionHeaderHistoryCell>()
+            .or_else(|| {
+                cell.as_any()
+                    .downcast_ref::<ClearScreenHeader>()
+                    .map(|cell| &cell.0)
+            });
+        if cell.as_any().is::<FinalMessageSeparator>()
+            || header.is_some_and(|header| !header.yolo_mode)
+        {
+            return Vec::new();
+        }
+        if let Some(lines) = super::notices::conversation_notice_lines(cell, width) {
+            return lines;
+        }
+    }
     if let Some(info) = cell.as_any().downcast_ref::<SessionInfoCell>() {
         let mut lines = Vec::new();
         for part in &info.0.parts {
@@ -213,7 +231,7 @@ pub(crate) fn new_session_info(
     ));
     let mut parts: Vec<Box<dyn HistoryCell>> = vec![Box::new(header)];
 
-    if is_first_event && local_settings.tui.show_tooltips {
+    if is_first_event && local_settings.tui.show_tooltips && !crate::conversation::enabled() {
         // Help lines below the header (new copy and list)
         let help_lines: Vec<Line<'static>> = vec![
             "  To get started, describe a task or try one of these commands:"
@@ -424,6 +442,24 @@ impl HistoryCell for SessionHeaderHistoryCell {
         }
         lines
     }
+}
+
+#[test]
+fn conversation_header_keeps_permission_warnings_and_raw_metadata() {
+    let header =
+        SessionHeaderHistoryCell::new("model".into(), None, PathBuf::from("project"), "test");
+    crate::conversation::with_enabled(|| {
+        let lines = |header: &SessionHeaderHistoryCell, mode| {
+            visible_lines(fullscreen_session_lines(header, 80, false, mode))
+                .into_iter()
+                .map(|line| line.to_string())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        assert!(lines(&header, HistoryRenderMode::Rich).is_empty());
+        assert!(lines(&header, HistoryRenderMode::Raw).contains("directory: project"));
+        assert!(lines(&header.with_yolo_mode(true), HistoryRenderMode::Rich).contains("YOLO mode"));
+    });
 }
 
 #[cfg(test)]

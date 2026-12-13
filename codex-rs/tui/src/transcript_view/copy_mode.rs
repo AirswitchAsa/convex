@@ -31,19 +31,7 @@ impl TranscriptView {
             _guard: guard,
             response: latest.and_then(|index| {
                 let cell = &cells[index];
-                let text = if cell.as_any().is::<AgentMarkdownCell>() {
-                    // Raw lines retain this cell's visible Markdown after hidden directives
-                    // were removed during consolidation, independently of the latest cache.
-                    let markdown = cell
-                        .raw_lines()
-                        .iter()
-                        .map(ToString::to_string)
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    crate::markdown_render::followup_labels(&markdown).into_owned()
-                } else {
-                    cell.copy_source()?.to_owned()
-                };
+                let text = response_text(cell)?;
                 Some((EntryKey::cell(cell), Arc::from(text)))
             }),
             whole: true,
@@ -356,7 +344,21 @@ pub(super) fn normalized(text: &str) -> String {
         .to_owned()
 }
 
-fn is_response(cell: &Arc<dyn HistoryCell>) -> bool {
+pub(super) fn response_text(cell: &Arc<dyn HistoryCell>) -> Option<String> {
+    if !cell.as_any().is::<AgentMarkdownCell>() {
+        return cell.copy_source().map(str::to_owned);
+    }
+    // Consolidation removes hidden directives from the visible Markdown.
+    let markdown = cell
+        .raw_lines()
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    Some(crate::markdown_render::followup_labels(&markdown).into_owned())
+}
+
+pub(super) fn is_response(cell: &Arc<dyn HistoryCell>) -> bool {
     cell.as_any().is::<AgentMarkdownCell>() || cell.as_any().is::<ProposedPlanCell>()
 }
 

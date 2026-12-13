@@ -302,6 +302,9 @@ impl ChatWidget {
         self.inherited_quota_provider = Some(previous.quota_provider_id().to_owned());
         self.rate_limit_snapshots_by_limit_id =
             std::mem::take(&mut previous.rate_limit_snapshots_by_limit_id);
+        self.available_rate_limit_reset_credits =
+            previous.available_rate_limit_reset_credits.take();
+        self.next_reset_credit_expiry = previous.next_reset_credit_expiry.take();
         self.quota_plan = previous.quota_plan.take();
         self.refresh_billing_plan();
         self.usage_notice_state = std::mem::take(&mut previous.usage_notice_state);

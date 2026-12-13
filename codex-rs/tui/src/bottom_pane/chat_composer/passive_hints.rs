@@ -275,7 +275,8 @@ impl ChatComposer {
         hints.add(Vim, self.vim_mode_indicator_span().map(Line::from));
         let can_navigate = self.has_focus && self.draft.input_enabled && !self.popup_active();
         let can_type = can_navigate && !self.blocks_direct_input;
-        let show_cycle = can_type && !self.is_task_running;
+        let quiet = crate::conversation::enabled() && options.separate_status_line;
+        let show_cycle = !quiet && can_type && !self.is_task_running;
         if let Some(plan) = self.footer.collaboration_mode_indicator {
             hints.add(
                 Plan,
@@ -327,6 +328,7 @@ impl ChatComposer {
             hints.add(kind, forms);
         }
         if !self.footer.status_line_enabled
+            && !(quiet && self.footer.side_conversation_context_label.is_some())
             && let Some(agent) = &self.footer.active_agent_label
         {
             hints.add(
@@ -336,7 +338,7 @@ impl ChatComposer {
         }
         if can_navigate && !self.is_in_paste_burst() {
             let empty = mode == FooterMode::ComposerEmpty;
-            if empty && self.agents_navigation_available() {
+            if !quiet && empty && self.agents_navigation_available() {
                 hints.add(
                     Agents,
                     [shortcut(
@@ -360,12 +362,16 @@ impl ChatComposer {
                     if empty { Action } else { Interrupt },
                     [shortcut(key, label)],
                 );
-            } else if empty && let Some(key) = self.footer.toggle_shortcuts_key {
+            } else if !quiet
+                && empty
+                && let Some(key) = self.footer.toggle_shortcuts_key
+            {
                 hints.add(Shortcuts, [shortcut(key, " for shortcuts")]);
             }
         }
         let show_warning = self.show_warning_notice(options);
-        if !self.footer.status_line_enabled
+        if !quiet
+            && !self.footer.status_line_enabled
             && !self.footer.context_window_hidden
             && self.footer.side_conversation_context_label.is_none()
             && !self.is_bang_shell_command()

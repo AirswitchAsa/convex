@@ -21,6 +21,7 @@ mod input;
 mod layout;
 mod mutations;
 mod prompt_header;
+mod reply_copy;
 mod search;
 mod select_mode;
 mod selection;
@@ -128,6 +129,7 @@ pub(crate) struct TranscriptView {
     area: Rect,
     last_rendered_width: u16,
     prompt_header_target: Option<(Rect, EntryKey)>,
+    reply_press: Option<(ScreenPosition, reply_copy::ReplyBlock)>,
     suppressed_prompt_header: Option<prompt_header::SuppressedHeader>,
     visible: Vec<VisibleRow>,
     selection: Option<Selection>,
@@ -180,6 +182,7 @@ impl Default for TranscriptView {
             area: Rect::default(),
             last_rendered_width: 0,
             prompt_header_target: None,
+            reply_press: None,
             suppressed_prompt_header: None,
             visible: Vec::new(),
             selection: None,
@@ -538,7 +541,9 @@ impl TranscriptView {
         frames: &crate::tui::FrameRequester,
         local_workspace: impl Future<Output = bool> + Send + 'static,
     ) {
-        if self.image_protocol.is_none() || self.mode != HistoryRenderMode::Rich {
+        if self.mode != HistoryRenderMode::Rich
+            || (self.image_protocol.is_none() && !crate::conversation::enabled())
+        {
             return;
         }
         let visible = self
@@ -729,24 +734,25 @@ impl TranscriptView {
 
     /// Hold the current reading position until every older page has arrived.
     pub(crate) fn jump_to_beginning(&mut self, cells: &[Arc<dyn HistoryCell>]) {
-        if !self.detailed
+        let start = if !self.detailed
             && !self.is_select_mode()
             && let Some(index) = cells
                 .iter()
                 .rposition(|cell| cell.as_any().is::<crate::history_cell::ClearScreenHeader>())
         {
-            self.jump_to_entry(cells, index);
+            index
+        } else if self.history == TranscriptHistoryState::LoadingBeginning {
             return;
-        }
-        if self.history == TranscriptHistoryState::LoadingBeginning {
-            return;
-        }
-        if self.history.has_unloaded_history() {
+        } else if self.history.has_unloaded_history() {
             self.scroll(cells, /*rows*/ 0);
             self.history = TranscriptHistoryState::LoadingBeginning;
+            return;
         } else {
-            self.jump_to_entry(cells, /*index*/ 0);
-        }
+            0
+        };
+        self.release_live_reading();
+        let first = self.next_nonempty(cells, start).unwrap_or(start);
+        self.jump_to_entry(cells, first);
     }
 
     pub(crate) fn jump_to_offset(&mut self, cells: &[Arc<dyn HistoryCell>], offset: usize) {
@@ -965,13 +971,13 @@ impl TranscriptView {
     ) -> (usize, usize) {
         if rows < 0 {
             let mut remaining = rows.unsigned_abs();
-            while remaining > row && index > 0 {
+            while remaining >= row && index > 0 {
                 if !self.detailed
                     && cells.get(index).is_some_and(|cell| {
                         cell.as_any().is::<crate::history_cell::ClearScreenHeader>()
                     })
                 {
-                    return (index, 0);
+                    break;
                 }
                 remaining -= row;
                 index -= 1;
@@ -979,14 +985,18 @@ impl TranscriptView {
                     .layout(cells, index)
                     .map_or(/*default*/ 0, |l| l.row_count());
             }
-            // At the beginning, hidden entries are not preceding content. Keep the first
-            // visible entry at the same position whether it is live or committed.
-            if index == 0
-                && remaining >= row
+            // An exact landing on a separator also needs to look past hidden entries.
+            // Without preceding content the separator must never scroll into view.
+            if remaining >= row
                 && let Some(first) = self.next_nonempty(cells, index)
                 && let Some(layout) = self.layout(cells, first)
             {
                 return (first, usize::from(layout.separated));
+            }
+            if remaining == 0
+                && let Some(next) = self.next_nonempty(cells, index + 1)
+            {
+                return (next, 0);
             }
             return (index, row.saturating_sub(remaining));
         }

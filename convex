@@ -1,0 +1,74 @@
+#!/bin/sh
+set -eu
+workspace=$(CDPATH= cd -- "$(dirname -- "$0")/codex-rs" && pwd)
+version=$(awk -F '"' '/^version = "/ {print $2; exit}' "$workspace/Cargo.toml")
+target=${CONVEX_TARGET_DIR:-"$workspace/target"}
+case "$target" in
+    /*) ;;
+    *) target="$PWD/$target" ;;
+esac
+runtime="$target/conversations-$version"
+binary="$runtime/bin/codex"
+scripts="$workspace/../scripts"
+
+run_cargo() (
+    cd "$workspace"
+    export CARGO_TARGET_DIR="$target"
+    local_tools="$workspace/target/local"
+    if [ -d "$local_tools/rustup" ]; then
+        export RUSTUP_HOME="$local_tools/rustup" CARGO_HOME="$local_tools/cargo"
+    fi
+    if [ -d "$local_tools/rustup" ] || ! command -v cargo >/dev/null 2>&1; then
+        toolchain=$(rustup which rustc)
+        export PATH="$(dirname "$toolchain"):$PATH"
+        export DYLD_FALLBACK_LIBRARY_PATH="$(rustc --print sysroot)/lib:${DYLD_FALLBACK_LIBRARY_PATH:-/usr/local/lib:/usr/lib}"
+    fi
+    export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
+    cargo "$@"
+)
+
+if [ "${1:-}" = --test ]; then
+    python3 "$scripts/test_convex_profile.py"
+    export RUST_MIN_STACK=${RUST_MIN_STACK:-8388608}
+    run_cargo test --locked -p codex-tui --lib -- conversation_ app::chat_strip app::open_local_file \
+        transcript_view::reply_copy transcript_view::markdown_copy_tests transcript_view::prompt_style_tests \
+        right_aligned_prompt_highlights_only_the_selected_word repeated_wheel_up_holds_first_visible_row_while_loading_older_history \
+        hidden_initial_entries_do_not_add_a_separator_but_visible_entries_do \
+        pane_switch_hits_the_visible_draft_row_after_scrolling sidebar_files list_spacing_streams_compact workspace_navigation_preserves_the_draft_and_reading_position
+    exit 0
+fi
+build_runtime() {
+    mkdir -p "$runtime/bin"
+    package="/opt/homebrew/Caskroom/codex/$version"
+    if [ -x "$package/bin/codex-code-mode-host" ] && [ -x "$package/bin/codex-exec-server" ]; then
+        run_cargo build --locked -p codex-cli --bin codex
+        cp "$package/bin/codex-code-mode-host" "$package/bin/codex-exec-server" "$runtime/bin/"
+        cp -R "$package/codex-package.json" "$package/codex-path" "$package/codex-resources" "$runtime/"
+    else
+        run_cargo build --locked -p codex-cli -p codex-code-mode-host -p codex-exec-server-cli \
+            --bin codex --bin codex-code-mode-host --bin codex-exec-server
+        cp "$target/debug/codex-code-mode-host" "$target/debug/codex-exec-server" "$runtime/bin/"
+    fi
+    cp "$target/debug/codex" "$binary.new"
+    mv "$binary.new" "$binary"
+}
+
+if [ "${1:-}" = --build ] || [ ! -x "$binary" ] || [ ! -x "$runtime/bin/codex-code-mode-host" ] || [ ! -x "$runtime/bin/codex-exec-server" ]; then
+    build_runtime >&2
+    if [ "${1:-}" = --build ]; then exit 0; fi
+fi
+case "${1:-}" in
+    --demo-image)
+        shift
+        exec python3 "$scripts/convex-image-demo.py" "$binary" "$@" ;;
+    --account)
+        shift
+        exec sh "$scripts/convex-profile.sh" "$binary" "$@" ;;
+    agents|tcp-tunnel|exec|e|review|login|git-credential|logout|mcp|plugin|app-server|remote-control|app|completion|update|doctor|sandbox|debug|execpolicy|resume|queue|archive|delete|migrate-rollouts|migrate-nfs-db|unarchive|fork|responses-api-proxy|exec-server|features|help)
+        ;;
+    [a-zA-Z0-9]*)
+        if [ "${2:-}" = login ] || [ -d "$HOME/.codex/profiles/$1" ]; then
+            exec sh "$scripts/convex-profile.sh" "$binary" "$@"
+        fi ;;
+esac
+exec "$binary" "$@"

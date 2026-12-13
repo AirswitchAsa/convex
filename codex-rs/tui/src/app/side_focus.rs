@@ -241,6 +241,15 @@ impl App {
         key: KeyEvent,
     ) -> bool {
         let bindings = &self.keymap.app;
+        let pane_arrow = crate::conversation::enabled()
+            && matches!(key.code, KeyCode::Left | KeyCode::Right)
+            && key.modifiers.is_empty()
+            && self.routed_key_activation.is_none()
+            && self.panel_focus() != Some(PaneFocus::Sidebar)
+            && !self.transcript_view.has_active_interaction()
+            && !self.backtrack.overlay_preview_active
+            && self.chat_widget.dot_room.is_none()
+            && self.chat_widget.pane_arrow_available(key.code);
         let focus_center = bindings.open_agents.is_pressed(key)
             && self.local_settings.workspace_enabled(&self.config);
         let left_from_main = bindings.focus_pane_left.is_pressed(key)
@@ -314,11 +323,29 @@ impl App {
         }
         .filter(|_| self.sidebar_has_focus() && self.sidebar_chooser_available());
         let right = bindings.focus_pane_right.is_pressed(key);
+        let hide_chat = pane_arrow
+            && key.code == KeyCode::Left
+            && self.sidebar_has_focus()
+            && self.main_composer_shortcut_available();
+        let hide_chooser = crate::conversation::enabled()
+            && self.routed_key_activation.is_none()
+            && self.chooser_focus() == Some(PaneFocus::Sidebar)
+            && crate::key_hint::plain(KeyCode::Left).is_press(key)
+            && self.keymap.list.move_left.is_pressed(key)
+            && self
+                .sidebar()
+                .is_some_and(|pane| !pane.showing_file_path && pane.creation.is_none());
+        let open_side = pane_arrow
+            && key.code == KeyCode::Right
+            && !self.sidebar_has_focus()
+            && self.sidebar_chooser_available();
         let main =
             bindings.focus_main_composer.is_pressed(key) && self.main_composer_shortcut_available();
-        let sidebar = bindings.focus_sidebar_content.is_pressed(key);
+        let sidebar = bindings.focus_sidebar_content.is_pressed(key) || open_side;
         let tabs = bindings.focus_sidebar_tabs.is_pressed(key) && self.sidebar_chooser_available();
-        let hide = bindings.hide_pane.is_pressed(key)
+        let hide = hide_chat
+            || hide_chooser
+            || bindings.hide_pane.is_pressed(key)
             || (self.chooser_focus() == Some(PaneFocus::Sidebar)
                 && crate::key_hint::ctrl(KeyCode::Char('c')).is_press(key));
         let width_change = if bindings.move_divider_left.is_pressed(key) {

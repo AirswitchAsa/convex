@@ -446,6 +446,47 @@ async fn context_indicator_shows_used_tokens_when_window_unknown() {
 }
 
 #[tokio::test]
+async fn conversation_stats_use_current_context_and_hide_duplicate_status_fields() {
+    let (mut chat, _rx, _ops) = make_chatwidget_manual(None).await;
+    chat.thread_id = Some(ThreadId::new());
+    chat.local_settings.tui.status_line = Some(vec![
+        "project-name".into(),
+        "git-branch".into(),
+        "context-used".into(),
+    ]);
+    chat.status_line_branch = Some("main".into());
+    chat.available_rate_limit_reset_credits = Some(0);
+    handle_token_count(
+        &mut chat,
+        Some(TokenUsageInfo {
+            total_token_usage: TokenUsage {
+                total_tokens: 300_000,
+                ..Default::default()
+            },
+            last_token_usage: TokenUsage {
+                total_tokens: 120_000,
+                ..Default::default()
+            },
+            model_context_window: Some(1_000_000),
+        }),
+    );
+    crate::conversation::with_enabled(|| {
+        chat.refresh_status_line();
+        assert_eq!(status_line_text(&chat), None);
+        let info = chat.conversation_info(chat.conversation_limits());
+        assert_eq!(info.context_tokens, Some((120_000, 1_000_000)));
+        assert_eq!(info.usage.resets, None);
+    });
+    let (mut other, _rx, _ops) = make_chatwidget_manual(None).await;
+    chat.available_rate_limit_reset_credits = Some(2);
+    other.inherit_backend_banner_state(&mut chat);
+    assert_eq!(other.conversation_limits().resets, Some(2));
+    other.available_rate_limit_reset_credits = Some(1);
+    chat.inherit_backend_banner_state(&mut other);
+    assert_eq!(chat.conversation_limits().resets, Some(1));
+}
+
+#[tokio::test]
 async fn token_usage_update_uses_runtime_context_window() {
     let (mut chat, _rx, _ops) = make_chatwidget_manual(/*model_override*/ None).await;
 

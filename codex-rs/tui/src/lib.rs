@@ -136,6 +136,7 @@ mod color;
 mod command_output;
 mod config_panel;
 mod config_update;
+mod conversation;
 mod copy_input_guard;
 pub(crate) mod custom_terminal;
 mod daybreak;
@@ -1281,7 +1282,7 @@ async fn run_ratatui_app(
         use crate::update_prompt::UpdatePromptOutcome;
 
         let skip_update_prompt = cli.prompt.as_ref().is_some_and(|prompt| !prompt.is_empty());
-        if !skip_update_prompt {
+        if !skip_update_prompt && !crate::conversation::requested() {
             startup_draft.flush_pending_events(&mut tui).await?;
             match update_prompt::run_update_prompt_if_needed(&mut tui, &initial_config).await? {
                 UpdatePromptOutcome::Continue => {}
@@ -2175,6 +2176,7 @@ async fn run_ratatui_app(
         use_alt_screen,
     );
     if use_alt_screen != tui.is_alt_screen_enabled() || mode.is_owned() != tui.is_owned_screen() {
+        conversation::init(mode.is_owned(), config.codex_home.as_path());
         std::io::stdout().sync_update(|_| {
             tui.set_alt_screen_enabled(use_alt_screen);
             tui.set_owned_screen(mode.is_owned())?;
@@ -2197,6 +2199,7 @@ async fn run_ratatui_app(
     ) {
         config.startup_warnings.push(w);
     }
+    conversation::apply_syntax();
 
     set_default_client_residency_requirement(config.enforce_residency.value());
     let is_first_run = config.active_project.trust_level.is_none();

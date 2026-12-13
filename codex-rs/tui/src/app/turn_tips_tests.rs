@@ -583,3 +583,47 @@ async fn working_tip_stays_put_through_mouse_selection() -> Result<()> {
     tui.set_owned_screen(/*owned*/ false)?;
     Ok(())
 }
+
+#[tokio::test]
+async fn conversation_reserves_a_tip_row_between_activity_and_input() -> Result<()> {
+    let (mut app, _events, _ops) = crate::app::tests::make_test_app_with_channels().await;
+    let thread = ThreadId::new();
+    attach_thread(&mut app, thread);
+    app.local_settings.tui.animations = false;
+    app.local_settings.tui.show_tooltips = true;
+    let mut tui = crate::tui::test_support::make_test_tui()?;
+    tui.set_owned_screen(true)?;
+    let size = tui.terminal.size()?;
+    deliver(
+        &mut app,
+        notification("turn/started", thread, 1, "inProgress"),
+    );
+    crate::conversation::with_enabled(|| {
+        let working = |app: &mut App, tui: &mut tui::Tui, expected_tip: &str, copied: bool| {
+            app.render_owned_transcript(tui, size).unwrap();
+            let screen = buffer_text(tui.terminal.previous_buffer());
+            let lines = screen.lines().collect::<Vec<_>>();
+            let row = lines
+                .iter()
+                .position(|line| line.contains("Working"))
+                .expect(&screen);
+            assert_eq!(lines[row - 1].contains("Copied"), copied, "{screen}");
+            assert_eq!(lines[row + 1].trim(), expected_tip, "{screen}");
+            assert!(lines[row + 2].contains("──"), "{screen}");
+            assert_eq!(lines[row + 3].trim(), ">", "{screen}");
+            (row, app.transcript_view.remaining_area().bottom())
+        };
+        let initial = working(&mut app, &mut tui, "", false);
+        let tip = app.threads.turn_tips.current.as_mut().unwrap();
+        tip.template = Some("Try /help.");
+        tip.started_at = Instant::now() - WORKING_DELAY;
+        let expected = "└ Tip: Try /help.";
+        assert_eq!(working(&mut app, &mut tui, expected, false), initial);
+        app.transcript_view
+            .show_copy_feedback(&Ok(crate::clipboard_copy::CopyStatus::Confirmed), 11);
+        assert_eq!(working(&mut app, &mut tui, expected, true), initial);
+        app.threads.turn_tips.dismiss();
+        assert_eq!(working(&mut app, &mut tui, "", true), initial);
+    });
+    Ok(())
+}

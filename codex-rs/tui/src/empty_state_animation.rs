@@ -5,6 +5,7 @@ mod geometry;
 mod lighting;
 mod paths;
 mod policy;
+mod print;
 mod renderer;
 mod sequence;
 
@@ -53,6 +54,7 @@ pub(crate) struct EmptyStateAnimation {
     measured_screen: Size,
     stage: Option<Rect>,
     replaying: bool,
+    print_paused: bool,
 }
 
 impl EmptyStateAnimation {
@@ -65,6 +67,7 @@ impl EmptyStateAnimation {
         self.invalidate_window_size();
         self.eligible = true;
         self.spin_elapsed = Duration::ZERO;
+        self.print_paused = false;
         self.last_frame = None;
         self.fade_elapsed = Duration::ZERO;
         self.static_mark = None;
@@ -101,6 +104,11 @@ impl EmptyStateAnimation {
             && mouse.modifiers.is_empty();
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) if inside => {
+                if crate::conversation::enabled() {
+                    self.print_paused = !self.print_paused;
+                    self.pause_clock();
+                    return true;
+                }
                 self.start_fresh();
                 self.spin_elapsed =
                     Duration::from_secs_f64(SETTLED_BLOSSOM * sequence::LOOP_SECONDS);
@@ -208,6 +216,15 @@ impl EmptyStateAnimation {
         composer: Option<ComposerState>,
         motion: MotionMode,
     ) -> Option<Duration> {
+        if crate::conversation::enabled() {
+            return self.render_print(
+                screen.intersection(available).intersection(buffer.area),
+                buffer,
+                composer,
+                motion,
+                /*loading*/ false,
+            );
+        }
         const STAGE_ROWS: u16 = 21;
         const MIN_STAGE_ROWS: u16 = 14;
         let width = screen.width.saturating_sub(/*rhs*/ 4).min(MAX_COLUMNS);

@@ -199,7 +199,12 @@ fn resolve_diff_backgrounds(
     theme: DiffTheme,
     color_level: DiffColorLevel,
 ) -> ResolvedDiffBackgrounds {
-    resolve_diff_backgrounds_for(theme, color_level, diff_scope_backgrounds())
+    let backgrounds = if crate::conversation::enabled() {
+        crate::conversation::diff_colors()
+    } else {
+        diff_scope_backgrounds()
+    };
+    resolve_diff_backgrounds_for(theme, color_level, backgrounds)
 }
 
 /// Snapshot the current terminal environment into a reusable style context.

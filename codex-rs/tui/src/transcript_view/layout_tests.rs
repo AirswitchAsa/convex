@@ -186,6 +186,62 @@ fn recent_entries_are_reused_and_old_entries_are_evicted() {
     );
 }
 
+#[test]
+fn conversation_inline_image_uses_colored_cells_without_graphics_and_preserves_source() {
+    use crate::history_cell::AgentMarkdownCell;
+    use crate::transcript_view::tests::text;
+    use crate::tui::FrameRequester;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pixels = image::RgbaImage::from_fn(6, 4, |_, y| {
+        if y % 2 == 0 {
+            image::Rgba([255, 0, 0, 255])
+        } else {
+            image::Rgba([0, 0, 255, 255])
+        }
+    });
+    pixels.save(dir.path().join("plot.png")).unwrap();
+    let cells: Vec<Arc<dyn HistoryCell>> = vec![Arc::new(AgentMarkdownCell::new(
+        "before ![a plot](plot.png) after".into(),
+        dir.path(),
+    ))];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    crate::conversation::with_enabled(|| {
+        crate::terminal_palette::with_test_palette(None, || {
+            runtime.block_on(async {
+                let (tx, mut rx) = tokio::sync::broadcast::channel(1);
+                let frames = FrameRequester::new(tx);
+                let mut view = TranscriptView::default();
+                let area = Rect::new(3, 5, 60, 10);
+                let mut buf = Buffer::empty(area);
+                view.render(area, &mut buf, &cells);
+                let original = view.layout(&cells, 0).unwrap();
+                assert!(text(&buf).contains("a plot"));
+                view.request_visible_images(&frames, async { true });
+                tokio::time::timeout(std::time::Duration::from_secs(3), rx.recv())
+                    .await
+                    .unwrap()
+                    .unwrap();
+                let mut buf = Buffer::empty(area);
+                view.render(area, &mut buf, &cells);
+                let preview = text(&buf);
+                assert!(preview.contains("before") && preview.contains("after"));
+                assert_eq!(preview.matches("▀▀▀▀▀▀").count(), 2);
+                let top = buf.content.iter().find(|c| c.symbol() == "▀").unwrap();
+                assert_eq!(top.fg, crate::terminal_palette::rgb_color((255, 0, 0)));
+                assert_eq!(top.bg, crate::terminal_palette::rgb_color((0, 0, 255)));
+                let layout = view.layout(&cells, 0).unwrap();
+                assert_eq!(layout.text(), original.text());
+                assert!(view.image_placements().is_empty());
+                assert_eq!(layout.for_search().row_count(), original.row_count());
+            })
+        });
+    });
+}
+
 #[tokio::test]
 async fn local_markdown_images_appear_at_their_labels_in_compact_replies() {
     use crate::history_cell::AgentMarkdownCell;

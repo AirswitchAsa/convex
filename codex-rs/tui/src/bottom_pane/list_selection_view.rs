@@ -50,8 +50,8 @@ use super::selection_popup_common::ColumnWidthConfig;
 pub(crate) use super::selection_popup_common::ColumnWidthMode;
 use super::selection_popup_common::GenericDisplayRow;
 use super::selection_popup_common::measure_rows_height_with_col_width_mode;
+use super::selection_popup_common::render_rows_inner;
 use super::selection_popup_common::render_rows_single_line_with_col_width_mode;
-use super::selection_popup_common::render_rows_with_col_width_mode;
 use super::selection_popup_common::should_show_selected_description_below;
 pub(crate) use super::selection_row_layout::SelectionDescriptionLayout;
 use super::selection_tabs::SelectionTab;
@@ -381,6 +381,7 @@ pub(crate) struct ListSelectionView {
     filtered_indices: Vec<usize>,
     last_selected_actual_idx: Option<usize>,
     rendered_item_count: Cell<usize>,
+    row_targets: std::cell::RefCell<Vec<(Rect, usize)>>,
     search_cursor: Cell<Option<(u16, u16)>>,
     header: Box<dyn Renderable>,
     header_view_all_hint: Option<ShortcutHint>,
@@ -543,6 +544,7 @@ impl ListSelectionView {
             filtered_indices: Vec::new(),
             last_selected_actual_idx: None,
             rendered_item_count: Cell::new(/*value*/ 0),
+            row_targets: Default::default(),
             search_cursor: Cell::new(/*value*/ None),
             header,
             header_view_all_hint: params.header_view_all_hint,
@@ -1551,6 +1553,37 @@ impl BottomPaneView for ListSelectionView {
         self.view_id
     }
 
+    fn picker_row_at(&mut self, point: ratatui::layout::Position, accept: bool) -> bool {
+        let row = self
+            .row_targets
+            .borrow()
+            .iter()
+            .find(|(rect, _)| rect.contains(point))
+            .map(|(_, i)| *i);
+        let Some(row) = row else {
+            return false;
+        };
+        let Some(&actual) = self.filtered_indices.get(row) else {
+            return false;
+        };
+        if !self
+            .active_items()
+            .get(actual)
+            .is_some_and(Self::item_is_enabled)
+        {
+            return false;
+        }
+        if accept {
+            self.select_shortcut(row, crate::key_hint::plain(KeyCode::Enter));
+        } else if self.selected_actual_idx() != Some(actual) {
+            self.state.selected_idx = Some(row);
+            self.fire_selection_changed();
+        } else {
+            return false;
+        }
+        true
+    }
+
     fn selected_index(&self) -> Option<usize> {
         self.selected_actual_idx()
     }
@@ -1702,6 +1735,7 @@ impl Renderable for ListSelectionView {
     }
 
     fn render(&self, area: Rect, buf: &mut Buffer) {
+        self.row_targets.borrow_mut().clear();
         self.rendered_item_count.set(/*val*/ 0);
         self.search_cursor.set(/*val*/ None);
         if area.height == 0 || area.width == 0 {
@@ -1885,8 +1919,9 @@ impl Renderable for ListSelectionView {
                 width: effective_rows_width.max(1),
                 height: list_area.height,
             };
+            let mut targets = self.row_targets.borrow_mut();
             let rendered_rows = match self.row_display {
-                SelectionRowDisplay::Wrapped => render_rows_with_col_width_mode(
+                SelectionRowDisplay::Wrapped => render_rows_inner(
                     render_area,
                     buf,
                     &rows,
@@ -1894,6 +1929,7 @@ impl Renderable for ListSelectionView {
                     render_area.height as usize,
                     "no matches",
                     column_width,
+                    crate::conversation::enabled().then_some(&mut *targets),
                 ),
                 SelectionRowDisplay::SingleLine => render_rows_single_line_with_col_width_mode(
                     render_area,
@@ -2184,6 +2220,50 @@ mod tests {
             Ok(AppEvent::UpdateModel(model)) if model == "accepted"
         ));
         assert_eq!(view.search_query(), Some(""));
+    }
+
+    #[test]
+    fn conversation_picker_accepts_wrapped_rows_and_clears_old_targets() {
+        crate::conversation::with_enabled(|| {
+            let (tx, _) = unbounded_channel::<AppEvent>();
+            let mut view = new_view(
+                SelectionViewParams {
+                    items: vec![
+                        SelectionItem {
+                            name: "One".into(),
+                            ..Default::default()
+                        },
+                        SelectionItem {
+                            name: "Two".into(),
+                            description: Some(
+                                "The model can analyze documents, generate code, and review a patch in your project. Select a reasoning level in the next picker.".into(),
+                            ),
+                            dismiss_on_select: true,
+                            ..Default::default()
+                        },
+                    ],
+                    ..SelectionViewParams::picker()
+                },
+                AppEventSender::new(tx),
+            );
+            let lines = render_lines_with_width(&view, 84);
+            let row = lines
+                .lines()
+                .position(|line| line.contains("picker"))
+                .unwrap_or_else(|| panic!("missing wrapped description in {lines}"))
+                as u16;
+            assert!(row > lines.lines().position(|line| line.contains("Two")).unwrap() as u16);
+            let point = (5, row).into();
+            render_lines_in_area(&view, 84, 1);
+            assert!(!view.picker_row_at(point, true));
+            render_lines_with_width(&view, 84);
+            assert!(view.picker_row_at(point, false));
+            assert_eq!(view.selected_actual_idx(), Some(1));
+            assert!(!view.is_complete());
+            assert!(view.picker_row_at(point, true));
+            assert_eq!(view.selected_actual_idx(), Some(1));
+            assert!(view.is_complete());
+        });
     }
 
     fn make_selection_view(subtitle: Option<&str>) -> ListSelectionView {

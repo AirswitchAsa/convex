@@ -256,6 +256,33 @@ impl AgentsOverviewView {
         self.reconcile_command_center_selection();
     }
 
+    pub(in crate::app) fn hovered_row(&self, point: Position) -> Option<Rect> {
+        if self.owns_nested_input() {
+            return None;
+        }
+        let state = self.state();
+        let &(target, _) = state
+            .row_hits
+            .iter()
+            .find(|(_, rect)| rect.contains(point))?;
+        let selected = match target {
+            RowTarget::Thread(id) => self
+                .rows
+                .get(self.selected)
+                .is_some_and(|row| row.thread_id == id),
+            RowTarget::Dot(index) => self.selected == index,
+            RowTarget::ShowMore => self.selected == usize::MAX,
+        };
+        if selected {
+            return None;
+        }
+        state
+            .row_hits
+            .iter()
+            .filter_map(|(row, area)| (*row == target).then_some(*area))
+            .reduce(|a, b| a.union(b))
+    }
+
     pub(in crate::app) fn click_row(&mut self, point: Position) {
         let state = self.state();
         if state.rename_target.is_some()

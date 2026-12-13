@@ -1,12 +1,13 @@
-//! First-frame owned layout: the banner stays at the top and the normal composer at the bottom.
+//! First-frame owned layout with an editable composer at the bottom.
 //! Measurement, paint, and cursor placement use the same bottom rectangle, including both footers.
-//! Only a new conversation paints decoration in the unused area, so it cannot enter scrollback.
+//! Convex reuses the welcome surface until the live thread takes over.
 
 use crossterm::cursor::SetCursorStyle;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::style::Stylize;
+use ratatui::text::Line;
 use ratatui::widgets::Widget;
 use std::cell::Cell;
 use std::time::Duration;
@@ -42,17 +43,54 @@ impl<'a> OwnedStartupLayout<'a> {
 
     pub(super) fn bottom_area(&self, area: Rect) -> Rect {
         let height = self.bottom.desired_height(area.width).min(area.height);
+        let spare = area.height - height;
+        let footer = if crate::conversation::enabled() && !self.pump.submission_pending {
+            spare.min(2)
+        } else {
+            0
+        };
         Rect {
-            y: area.bottom().saturating_sub(height),
+            y: area.y + spare - footer,
             height,
             ..area
         }
+    }
+
+    fn render_convex(&self, area: Rect, bottom: Rect, buf: &mut Buffer) {
+        let top = if area.height >= 20 { 2 } else { 1 };
+        let available = Rect {
+            y: area.y.saturating_add(top),
+            height: bottom.y.saturating_sub(area.y + top),
+            ..area
+        };
+        self.next_frame
+            .set(self.pump.blossom.borrow_mut().render_print(
+                available.intersection(buf.area),
+                buf,
+                self.pump.bottom_pane.empty_state_composer(),
+                self.pump.motion,
+                /*loading*/ true,
+            ));
+        if bottom.bottom() < area.bottom() {
+            let label = match self.pump.session_action {
+                StartupDraftSessionAction::New => "starting…",
+                StartupDraftSessionAction::NewWhileRunning => "new chat…",
+                StartupDraftSessionAction::Resume => "resuming chat…",
+                StartupDraftSessionAction::Fork => "forking chat…",
+            };
+            Line::from(vec!["  ◌ ".fg(crate::conversation::accent()), label.dim()])
+                .render(Rect::new(area.x, bottom.bottom(), area.width, 1), buf);
+        }
+        self.bottom.render(bottom, buf);
     }
 }
 
 impl Renderable for OwnedStartupLayout<'_> {
     fn render(&self, area: Rect, buf: &mut Buffer) {
         let bottom = self.bottom_area(area);
+        if crate::conversation::enabled() {
+            return self.render_convex(area, bottom, buf);
+        }
         let lines = self.pump.header.display_hyperlink_lines(area.width);
         let paragraph = HyperlinkParagraph::new(&lines, Style::default());
         let header = Rect {
@@ -100,6 +138,9 @@ impl Renderable for OwnedStartupLayout<'_> {
     }
 
     fn desired_height(&self, width: u16) -> u16 {
+        if crate::conversation::enabled() {
+            return self.bottom.desired_height(width).saturating_add(2);
+        }
         let lines = self.pump.header.display_hyperlink_lines(width);
         u16::try_from(HyperlinkParagraph::new(&lines, Style::default()).line_count(width))
             .unwrap_or(u16::MAX)

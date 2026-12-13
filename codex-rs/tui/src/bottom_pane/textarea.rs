@@ -163,6 +163,7 @@ pub(crate) struct TextArea {
     mouse_selection: Option<mouse::MouseSelection>,
     last_click: Option<(std::time::Instant, u16, u16, u8)>,
     rendered_area: Cell<Rect>,
+    rendered_scroll: Cell<usize>,
     wrap_cache: RefCell<Option<WrapCache>>,
     preferred_col: Option<usize>,
     elements: Vec<TextElement>,
@@ -241,6 +242,7 @@ impl TextArea {
             mouse_selection: None,
             last_click: None,
             rendered_area: Cell::new(Rect::default()),
+            rendered_scroll: Cell::new(0),
             wrap_cache: RefCell::new(None),
             preferred_col: None,
             elements: Vec::new(),
@@ -2532,6 +2534,7 @@ impl TextArea {
         base_style: Style,
         highlights: &[(Range<usize>, Style)],
     ) {
+        self.rendered_scroll.set(range.start);
         let element_style = base_style.fg(Color::Cyan);
         for (row, idx) in range.clone().enumerate() {
             let r = &lines[idx];
@@ -2598,6 +2601,7 @@ impl TextArea {
         range: std::ops::Range<usize>,
         mask_char: char,
     ) {
+        self.rendered_scroll.set(range.start);
         for (row, idx) in range.enumerate() {
             let r = &lines[idx];
             let y = area.y + row as u16;

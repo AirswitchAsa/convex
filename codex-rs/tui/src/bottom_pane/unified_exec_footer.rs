@@ -49,6 +49,9 @@ impl UnifiedExecFooter {
 
         let count = self.processes.len();
         let plural = if count == 1 { "" } else { "s" };
+        if crate::conversation::enabled() {
+            return Some(format!("{count} terminal{plural} · /ps · /stop"));
+        }
         Some(format!(
             "{count} background terminal{plural} running · /ps to view · /stop to close"
         ))

@@ -109,12 +109,12 @@ impl TextArea {
         true
     }
 
-    /// Hit-test a preview painted from the start of the draft by the stateless renderer.
+    /// Resolve a click before switching panes can change draft wrapping or scroll.
     pub(crate) fn preview_cursor_at(&self, event: MouseEvent) -> Option<usize> {
         if !event.modifiers.is_empty() || !self.contains_mouse(event) {
             return None;
         }
-        let (_, position) = self.mouse_position(event, /*scroll*/ 0);
+        let (_, position) = self.mouse_position(event, self.rendered_scroll.get());
         Some(self.clamp_pos_to_nearest_boundary(position))
     }
 

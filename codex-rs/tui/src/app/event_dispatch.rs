@@ -955,8 +955,7 @@ impl App {
                                     // Keep local input without replacing the fork's running state.
                                     self.chat_widget.restore_reconnected_input(retained_input, &[]);
                                     if from_agents_overview && self.agents_overview.workspace.is_open() {
-                                        self.focus_workspace_composer(tui);
-                                        self.repaint_agents_overview();
+                                        self.finish_workspace_selection(tui);
                                     }
                                     if let Some(err) = name_error {
                                         self.chat_widget.add_error_message(err);
@@ -1241,7 +1240,10 @@ impl App {
                         } else if !self.conversation_frame.side_pane().is_some_and(|panes| panes.focused == area) {
                             return Ok(AppRunControl::Continue);
                         }
-                        self.handle_owned_transcript_event(tui, app_server, &TuiEvent::Mouse(press))?;
+                        // Focusing a draft can reveal a Send button under the pointer.
+                        if self.chat_widget.conversation_button_at((press.column, press.row).into()).is_none() {
+                            self.handle_owned_transcript_event(tui, app_server, &TuiEvent::Mouse(press))?;
+                        }
                     }
                 }
             }
@@ -3511,8 +3513,7 @@ impl App {
                     AppRunControl::Continue
                         if self.agents_overview.workspace.is_open()
                             && self.current_displayed_thread_id() == Some(thread_id) => {
-                        self.focus_workspace_composer(tui);
-                        self.repaint_agents_overview();
+                        self.finish_workspace_selection(tui);
                     }
                     AppRunControl::Continue => {}
                     AppRunControl::Exit(reason) => return Ok(AppRunControl::Exit(reason)),
@@ -3798,6 +3799,7 @@ impl App {
                 if app_server.backend_id() == backend_id
                     && self.current_displayed_thread_id() == Some(source)
                     && self.document_preview_available(tui, app_server)
+                    && !Box::pin(open_local_file::try_open(app_server, source, &link, &self.app_event_tx)).await
                 {
                     Box::pin(self.open_document(tui, app_server, source, link)).await?;
                 }
@@ -4279,6 +4281,9 @@ impl App {
                             crate::render::highlight::set_syntax_theme(theme);
                         }
                         self.sync_tui_theme_selection(name);
+                        if let Err(err) = crate::conversation::use_native_syntax(&self.local_settings.codex_home) {
+                            self.chat_widget.report_config_save_error(format!("Could not save syntax preference: {err}"));
+                        }
                         self.chat_widget.refresh_config_panel(/*notice*/ None);
                         self.refresh_status_line();
                         tui.frame_requester().schedule_frame();

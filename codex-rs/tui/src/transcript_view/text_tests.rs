@@ -307,6 +307,41 @@ fn narrow_wrapping_keeps_joined_emoji_whole() {
 }
 
 #[test]
+fn conversation_wraps_cjk_next_to_a_url_without_stranding_punctuation() {
+    use crate::history_cell::AgentMarkdownCell;
+    use crate::history_cell::HistoryCell;
+    crate::conversation::with_enabled(|| {
+        let text = "Go 中文測試，保留標點 https://x.io";
+        let cell = AgentMarkdownCell::new(text.into(), std::path::Path::new("."));
+        let layout = TextLayout::new(cell.retained_hyperlink_lines(80, false), 80);
+        let narrow = layout.rewrap(14);
+        let rows = narrow
+            .rows
+            .iter()
+            .map(|row| row.line.line.to_string())
+            .collect::<Vec<_>>();
+        assert_eq!(rows, ["  Go 中文測", "  試，保留標點", "  https://x.io"]);
+        assert_eq!(narrow.position_at(1, 2), text.find('試').unwrap());
+        assert_eq!(narrow.position_at(1, 3), text.find('試').unwrap());
+        assert!(narrow.raw_link_at(2, 2).is_some());
+        assert_eq!(narrow.rewrap(80).text(), text);
+    });
+}
+
+#[test]
+fn conversation_balances_a_short_last_word_without_changing_copied_text() {
+    use crate::history_cell::AgentMarkdownCell;
+    use crate::history_cell::HistoryCell;
+    crate::conversation::with_enabled(|| {
+        let text = "Some words need a bit of room.";
+        let cell = AgentMarkdownCell::new(text.into(), std::path::Path::new("."));
+        let layout = TextLayout::new(cell.retained_hyperlink_lines(26, false), 26);
+        assert_eq!(layout.rows[1].line.line.to_string(), "  of room.");
+        assert_eq!(layout.text(), text);
+    });
+}
+
+#[test]
 fn fullscreen_markdown_keeps_a_fitting_url_on_one_row() {
     use crate::history_cell::AgentMarkdownCell;
     use crate::history_cell::HistoryCell;
@@ -566,4 +601,26 @@ fn rtl_transcript_preserves_command_boundaries() {
     ] {
         assert_eq!(paint(command), command);
     }
+}
+
+#[test]
+fn conversation_wrap_avoids_a_tiny_last_line_in_chinese_prose() {
+    use crate::history_cell::AgentMarkdownCell;
+    use crate::history_cell::HistoryCell;
+    crate::conversation::with_enabled(|| {
+        let text =
+            "中文和 English 混排时，标点应该跟着前面的文字。阅读长句的时候，换行也需要自然一些。";
+        let cell = AgentMarkdownCell::new(text.into(), std::path::Path::new("."));
+        let layout = TextLayout::new(cell.retained_hyperlink_lines(84, false), 84);
+        assert_eq!(layout.text(), text);
+        assert_eq!(layout.rows.len(), 2);
+        assert!(layout.rows[0].line.line.to_string().ends_with('，'));
+        assert!(
+            layout.rows[1]
+                .line
+                .line
+                .to_string()
+                .contains("换行也需要自然一些。")
+        );
+    });
 }

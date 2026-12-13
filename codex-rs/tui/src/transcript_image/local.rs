@@ -33,7 +33,7 @@ impl ImageFile {
             && metadata.modified().ok() == self.modified
     }
 
-    pub(super) fn read(&self) -> Option<Preview> {
+    pub(crate) fn read(&self) -> Option<Preview> {
         let mut options = File::options();
         options.read(true);
         #[cfg(unix)]

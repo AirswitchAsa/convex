@@ -27,6 +27,23 @@ fn mouse(t: &mut TextArea, state: TextAreaState, kind: MouseEventKind, x: u16, y
 }
 
 #[test]
+fn pane_switch_hits_the_visible_draft_row_after_scrolling() {
+    let mut draft = TextArea::new();
+    draft.insert_str("first\nsecond\nthird");
+    let area = Rect::new(44, 8, 24, 2);
+    let mut state = TextAreaState::default();
+    let buffer = render(&draft, area, &mut state);
+    assert_eq!(buffer[(44, 8)].symbol(), "s");
+    let click = MouseEvent {
+        kind: Down(Left),
+        column: 46,
+        row: 8,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert_eq!(draft.preview_cursor_at(click), Some("first\nse".len()));
+}
+
+#[test]
 fn wheel_at_edges_preserves_caret_following_or_browsing_after_resize() {
     let area = Rect::new(
         /*x*/ 0, /*y*/ 0, /*width*/ 14, /*height*/ 4,

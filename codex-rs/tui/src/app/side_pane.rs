@@ -184,7 +184,10 @@ pub(super) fn pair_layout(
                 .filter(|(_, agent)| *agent == child)
                 .map(|(parent, _)| parent)
         })?;
-    let [tab_strip, sidebar] = tab_and_body(sidebar);
+    let [tab_strip, mut sidebar] = tab_and_body(sidebar);
+    if crate::conversation::enabled() && sidebar.height >= 19 {
+        sidebar = tab_and_body(sidebar)[1];
+    }
     let (focused, passive, passive_thread) = if active == child {
         (sidebar, parent, owner)
     } else {
@@ -532,24 +535,61 @@ pub(super) fn composer_height_limit(pane_height: u16) -> u16 {
 }
 
 impl SidePaneLayout {
-    /// Paint the divider, retained transcript and draft without claiming the terminal cursor.
+    /// Paint the retained transcript and draft without claiming the terminal cursor.
     pub(super) fn paint_companion(
-        &self,
+        area: Rect,
         peer: &mut ThreadView,
         frame: &mut Frame<'_>,
         settings: &LocalSettings,
         keymap: &crate::keymap::RuntimeKeymap,
         frames: &FrameRequester,
         watch_only: bool,
+        limits: crate::conversation::Usage,
     ) {
-        let area = Rect {
-            width: settings.conversation_width(self.passive.width),
-            ..self.passive
+        let column = if crate::conversation::enabled() {
+            crate::conversation::reading_area(area, settings.tui.max_conversation_width)
+        } else {
+            area
         };
-        peer.resize_owned_conversation(area.width);
-        peer.sync_owned_transcript(area.width, settings, keymap);
+        let area = if crate::conversation::enabled() {
+            crate::conversation::controls_area(area)
+        } else {
+            area
+        };
+        peer.resize_owned_conversation(column.width);
+        peer.sync_owned_transcript(column.width, settings, keymap);
         let widget = &peer.chat_widget;
         let view = &mut peer.transcript_view;
+        if crate::conversation::enabled() && !watch_only && !widget.has_active_view() {
+            let gap = crate::bottom_pane::ComposerGap::default();
+            let bottom = widget.bottom_pane_renderable(crate::bottom_pane::ComposerRenderOptions {
+                unfocused: true,
+                session_info: Some(widget.conversation_info(limits)),
+                max_height: Some(composer_height_limit(area.height)),
+                command_popup_placement: crate::bottom_pane::CommandPopupPlacement::Hidden,
+                composer_gap: Some(&gap),
+                ..Default::default()
+            });
+            let height = bottom.desired_height(area.width).min(area.height);
+            let transcript = Rect {
+                height: area.height - height,
+                width: widget.history_wrap_width(column.width).min(column.width),
+                ..column
+            };
+            crate::markdown_render::preferences::with_visible_local_paths(|| {
+                view.render_passive(transcript, frame.buffer, &peer.transcript_cells);
+            });
+            frame.image_placements.extend(view.image_placements());
+            bottom.render(
+                Rect {
+                    y: transcript.bottom(),
+                    height,
+                    ..area
+                },
+                frame.buffer,
+            );
+            return;
+        }
         // Keep the live composer's bottom hint row blank on the inactive side.
         let hint_rows = 1;
         let composer_height = if watch_only {
@@ -571,7 +611,7 @@ impl SidePaneLayout {
         let above = available - footer.height();
         let mut transcript = Rect {
             height: above.saturating_sub(1),
-            ..area
+            ..column
         };
         if let Some((indicator, timer)) = widget.side_work() {
             let row = indicator.with_timer(timer);

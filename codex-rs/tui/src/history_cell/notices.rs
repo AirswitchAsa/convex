@@ -3,11 +3,58 @@
 use super::*;
 use crate::style::accent_color;
 use crate::terminal_hyperlinks::LineWrapPolicy;
+use crate::terminal_hyperlinks::LogicalLineSource;
 use crate::terminal_hyperlinks::remap_source_wrapped_line;
 use crate::wrapping::adaptive_wrap_line_to_width;
 
 #[cfg_attr(not(test), allow(dead_code))]
 const RECAP_HEADING: &str = "Conversation recap";
+
+pub(super) fn conversation_notice_lines(
+    cell: &dyn HistoryCell,
+    width: u16,
+) -> Option<Vec<HyperlinkLine>> {
+    let kind = cell.as_any();
+    if kind.is::<PrefixedWrappedHistoryCell>() || kind.is::<SafetyAccessBlockCell>() {
+        return Some(prefix_hyperlink_lines(
+            cell.display_hyperlink_lines(width.saturating_sub(2)),
+            "  ".into(),
+            "  ".into(),
+        ));
+    }
+    let line = if let Some(warning) = kind.downcast_ref::<WarningHistoryCell>() {
+        if !warning.visible_in_transcript {
+            return Some(Vec::new());
+        }
+        let style = crate::style::status_style(crate::style::StatusTone::Attention);
+        Line::from(format!("⚠ {}", warning.diagnostic).set_style(style))
+    } else if let Some(plain) = kind.downcast_ref::<PlainHistoryCell>() {
+        let [line] = plain.lines.as_slice() else {
+            return None;
+        };
+        line.clone()
+    } else if kind.is::<InterruptionNotice>() || kind.is::<ThreadRecapLoadingCell>() {
+        cell.display_lines(width).into_iter().next()?
+    } else {
+        return None;
+    };
+    let source = LogicalLineSource::from_line(&line);
+    let marked = kind.is::<ThreadRecapLoadingCell>()
+        || ["■ ", "• ", "✓ ", "⚠ "]
+            .into_iter()
+            .any(|marker| source.text.starts_with(marker));
+    let mut offset = 0;
+    let lines = source.text.split('\n').map(|text| {
+        let start = offset;
+        offset += text.len() + 1;
+        HyperlinkLine::new(source.styled_range(start..start + text.trim_end_matches('\r').len()))
+    });
+    Some(prefix_hyperlink_lines(
+        lines.collect(),
+        "  ".into(),
+        if marked { "    " } else { "  " }.into(),
+    ))
+}
 
 #[cfg_attr(debug_assertions, allow(dead_code))]
 #[derive(Debug)]

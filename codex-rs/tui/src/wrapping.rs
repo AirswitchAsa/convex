@@ -921,6 +921,65 @@ where
     word_wrap_flattened_line(line, &flat, &span_bounds, width_or_options.into())
 }
 
+pub(crate) fn wrap_message_prose<'a>(
+    line: &'a Line<'a>,
+    mut options: RtOptions<'a>,
+) -> Vec<WrappedLine<'a>> {
+    let (flat, span_bounds) = flatten_line(line);
+    let has_url = text_contains_url_like(&flat);
+    if has_url {
+        options = options
+            .word_separator(WordSeparator::Custom(prose_words_with_urls))
+            .word_splitter(textwrap::WordSplitter::NoHyphenation);
+    }
+    // The default optimal-fit penalties can prefer clipping a long word by one cell.
+    options = options.wrap_algorithm(textwrap::WrapAlgorithm::OptimalFit(
+        textwrap::wrap_algorithms::Penalties {
+            overflow_penalty: usize::MAX,
+            ..Default::default()
+        },
+    ));
+    let rows = word_wrap_flattened_line(line, &flat, &span_bounds, options.clone());
+    if (2..=4).contains(&rows.len())
+        && options.width >= 40
+        && let Some(last) = rows.last()
+        && line_width(&last.line) < options.width / 5
+        && !has_url
+    {
+        let target = options.width - options.width / 8;
+        let indent = line_width(&options.initial_indent);
+        let boundary = if rows.len() == 2 {
+            flat.match_indices(['。', '！', '？', '，', '、', '；'])
+                .rev()
+                .map(|(i, mark)| indent + display_width(&flat[..i + mark.len()]))
+                .find(|&width| width >= options.width * 3 / 5 && width <= target)
+        } else {
+            None
+        };
+        options.width = boundary.unwrap_or(target);
+        let balanced = word_wrap_flattened_line(line, &flat, &span_bounds, options);
+        if balanced.len() == rows.len() {
+            return balanced;
+        }
+    }
+    rows
+}
+
+fn prose_words_with_urls(text: &str) -> Box<dyn Iterator<Item = Word<'_>> + '_> {
+    let mut words = Vec::new();
+    for token in WordSeparator::AsciiSpace.find_words(text) {
+        if token.word.is_ascii() || is_url_like_token(token.word) {
+            words.push(token);
+        } else {
+            words.extend(WordSeparator::UnicodeBreakProperties.find_words(token.word));
+            if let Some(last) = words.last_mut() {
+                last.whitespace = token.whitespace;
+            }
+        }
+    }
+    Box::new(words.into_iter())
+}
+
 fn word_wrap_flattened_line<'a>(
     line: &'a Line<'a>,
     flat: &str,
@@ -991,8 +1050,7 @@ fn word_wrap_flattened_line<'a>(
     // both indents leave the same width and the remainder starts after a complete word.
     // Splitting inside a word can change hyphenation when the remainder is tokenized again.
     // Custom tokenizers can also repartition the remainder, so they retain the second pass.
-    let remaining_wrapped = if initial_width_available == subsequent_width_available
-        && matches!(rt_opts.wrap_algorithm, textwrap::WrapAlgorithm::FirstFit)
+    let reuse_first_fit = matches!(rt_opts.wrap_algorithm, textwrap::WrapAlgorithm::FirstFit)
         && matches!(
             rt_opts.word_separator,
             WordSeparator::AsciiSpace | WordSeparator::UnicodeBreakProperties
@@ -1002,8 +1060,14 @@ fn word_wrap_flattened_line<'a>(
         && !flat.as_bytes().iter().any(u8::is_ascii_control)
         && initial_wrapped
             .get(/*index*/ 1)
-            .map_or(base == flat.len(), |range| range.start == base)
-    {
+            .map_or(base == flat.len(), |range| range.start == base);
+    // Optimal fit chooses all breaks together. Retokenizing the suffix loses this balance.
+    let remaining_wrapped = if initial_width_available == subsequent_width_available
+        && (reuse_first_fit
+            || matches!(
+                rt_opts.wrap_algorithm,
+                textwrap::WrapAlgorithm::OptimalFit(_)
+            )) {
         initial_wrapped.into_iter().skip(/*n*/ 1).collect()
     } else {
         wrap_ranges_trim(&flat[base..], opts.width(subsequent_width_available))

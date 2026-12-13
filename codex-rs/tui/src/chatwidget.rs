@@ -628,6 +628,7 @@ pub(crate) struct ChatWidget {
     pending_usage_menu_rate_limit_request_id: Option<u64>,
     pending_rate_limit_reset_hint: Option<PlainHistoryCell>,
     available_rate_limit_reset_credits: Option<i64>,
+    next_reset_credit_expiry: Option<i64>,
     next_rate_limit_reset_request_id: u64,
     pub(crate) account_plan: Option<PlanType>,
     quota_plan: Option<PlanType>,

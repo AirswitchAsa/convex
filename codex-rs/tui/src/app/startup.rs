@@ -1792,7 +1792,16 @@ See the Codex keymap documentation for supported actions and examples."
                         if let AppEvent::ResumeBackendSession(target) = event {
                             let thread_id = target.thread_id;
                             let result = app.resume_backend_session(tui, &mut backends, target).await;
-                            if app.finish_docked_task_opening(tui, thread_id)
+                            let from_overview = app.finish_docked_task_opening(tui, thread_id);
+                            if from_overview
+                                && crate::conversation::enabled()
+                                && matches!(result, Ok(AppRunControl::Continue))
+                                && app.current_displayed_thread_id() == Some(thread_id)
+                                && app.agents_overview.workspace.is_open()
+                            {
+                                app.finish_workspace_selection(tui);
+                            }
+                            if from_overview
                                 && app.chat_widget.has_active_modal()
                                 && let Err(err) = app.render_startup_frame(tui, &app_event_rx)
                             {

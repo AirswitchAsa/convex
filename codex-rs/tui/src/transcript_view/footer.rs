@@ -164,6 +164,10 @@ impl TranscriptView {
         // Selection can pause following without hiding the current final row.
         let can_return =
             self.selection.is_none() && self.can_return_to_latest() && !self.tail_visible;
+        if crate::conversation::enabled() && !pending && self.follow_control_label(width).is_some()
+        {
+            return None;
+        }
         (pending || self.unseen_activity || can_return).then(|| {
             let navigation = if self.can_return_to_latest() {
                 latest_navigation

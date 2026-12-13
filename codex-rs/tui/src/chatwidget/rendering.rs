@@ -450,6 +450,26 @@ impl ChatWidget {
             }
             options.separate_status_line = options.command_popup_placement
                 != crate::bottom_pane::CommandPopupPlacement::AboveComposer;
+            if crate::conversation::enabled() && options.separate_status_line {
+                options
+                    .session_info
+                    .get_or_insert_with(|| self.conversation_info(self.conversation_limits()));
+                if self.turn_lifecycle.agent_turn_running
+                    && !self.statusline_disconnected
+                    && self.bottom_pane.status_widget().is_none()
+                {
+                    options.activity_label = Some(if self.plan_stream_controller.is_some() {
+                        "Planning"
+                    } else if self.stream_controller.is_some() {
+                        "Writing"
+                    } else {
+                        "Working"
+                    });
+                }
+                if right_reserve == 0 {
+                    options.textarea_right_reserve = 3;
+                }
+            }
             if options.dot_reply_panel && self.dot_reply.is_some() {
                 options.max_height = options.max_height.map(|rows| rows.saturating_sub(2).max(3));
             }

@@ -61,6 +61,7 @@ async fn owned_startup_hides_tip_in_transcript() -> Result<()> {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let screen = screen.replace(crate::version::CODEX_CLI_VERSION, "<VERSION>");
         snapshots.push(format!("{width} columns\n{screen}"));
     }
     insta::assert_snapshot!(

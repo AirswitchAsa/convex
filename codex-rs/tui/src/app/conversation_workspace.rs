@@ -26,6 +26,7 @@ use crossterm::event::MouseEvent;
 use crossterm::event::MouseEventKind;
 use ratatui::layout::Constraint;
 use ratatui::layout::Layout;
+use ratatui::layout::Position;
 use ratatui::layout::Rect;
 
 pub(super) fn dispatch_docked_key(
@@ -203,25 +204,19 @@ impl App {
         if self.handle_voice_toggle_key(tui, key).await {
             return;
         }
-        if self
-            .agents_overview
-            .workspace
-            .view
-            .as_ref()
-            .is_some_and(|view| !view.owns_nested_input())
+        if let Some(view) = self.agents_overview.workspace.view.as_ref()
+            && !view.owns_nested_input()
             && !self.keymap.agents_binding_matches(key)
         {
             let bindings = &self.keymap.app;
             let main = bindings.focus_main_composer.is_pressed(key);
-            if main || bindings.focus_pane_right.is_pressed(key) {
-                if key.kind == crossterm::event::KeyEventKind::Press
-                    && self
-                        .agents_overview
-                        .workspace
-                        .view
-                        .as_ref()
-                        .is_some_and(|view| view.can_return_to_chat)
-                {
+            let hide = crate::conversation::enabled()
+                && self.routed_key_activation.is_none()
+                && crate::key_hint::plain(KeyCode::Right).is_press(key)
+                && self.keymap.list.move_right.is_pressed(key)
+                && view.can_return_to_chat;
+            if hide || main || bindings.focus_pane_right.is_pressed(key) {
+                if key.kind == crossterm::event::KeyEventKind::Press && view.can_return_to_chat {
                     let activation = self
                         .routed_key_activation
                         .take()
@@ -230,7 +225,11 @@ impl App {
                         self.chat_widget.add_error_message(err.to_string());
                         return;
                     }
-                    self.focus_workspace_composer(tui);
+                    if hide {
+                        self.close_workspace_center(tui);
+                    } else {
+                        self.focus_workspace_composer(tui);
+                    }
                     self.chat_widget.suppress_current_view_key_until_release(
                         activation,
                         Instant::now(),
@@ -276,12 +275,26 @@ impl App {
                 dispatch_docked_key(view, &mut thread_view.chat_widget, key, activation);
             }
             if view.is_complete() {
-                self.agents_overview.workspace.focus = None;
-                self.focus_workspace_composer(tui);
-                self.conversation_frame = Default::default();
+                self.close_workspace_center(tui);
             }
         }
         tui.frame_requester().schedule_frame();
+    }
+
+    pub(super) fn finish_workspace_selection(&mut self, tui: &mut Tui) {
+        if crate::conversation::enabled() {
+            self.close_workspace_center(tui);
+            tui.frame_requester().schedule_frame();
+        } else {
+            self.focus_workspace_composer(tui);
+            self.repaint_agents_overview();
+        }
+    }
+
+    pub(super) fn close_workspace_center(&mut self, tui: &mut Tui) {
+        self.agents_overview.workspace.focus = None;
+        self.focus_workspace_composer(tui);
+        self.conversation_frame = Default::default();
     }
 
     pub(super) fn handle_workspace_mouse(&mut self, tui: &mut Tui, mouse: MouseEvent) -> bool {
@@ -341,6 +354,22 @@ impl App {
         true
     }
 
+    pub(super) fn hovered_workspace_row(&self, point: Option<Position>) -> Option<Rect> {
+        let point = point?;
+        if !crate::conversation::enabled()
+            || !self.agents_overview.workspace.is_open()
+            || !self.conversation_frame.command_center?.contains(point)
+            || self.chat_widget.has_active_view()
+        {
+            return None;
+        }
+        self.agents_overview
+            .workspace
+            .view
+            .as_ref()?
+            .hovered_row(point)
+    }
+
     pub(super) fn paint_command_center(
         &mut self,
         frame: &mut crate::custom_terminal::Frame<'_>,
@@ -348,6 +377,7 @@ impl App {
         conversation: Option<Rect>,
         frames: &crate::tui::FrameRequester,
         hint_focus: crate::footer_hint::HintFocus,
+        pointer: Option<Position>,
     ) {
         let center_focused = self.workspace_center_owns_input();
         frame
@@ -367,10 +397,29 @@ impl App {
                 frames.clone(),
             ));
             view.render(area, frame.buffer);
+            if let Some(toggle) = view.chats_hide_button(area)
+                && !view.owns_nested_input()
+            {
+                crate::sidebar_tab_strip::paint_toggle(
+                    "‹",
+                    toggle,
+                    pointer.is_some_and(|point| toggle.contains(point)),
+                    frame.buffer,
+                );
+                self.conversation_frame
+                    .chat_targets
+                    .push((toggle, super::chat_strip::Action::Chats));
+            }
             if hint_focus.is_active() {
                 frame.cursor_position = view.cursor_pos(area).map(Into::into);
                 frame.set_cursor_style(view.cursor_style(area));
             }
+        }
+        if let Some(row) = self.hovered_workspace_row(pointer) {
+            frame.buffer.set_style(
+                row,
+                crate::style::hover_style(crate::style::quiet_workspace_style()),
+            );
         }
     }
 }

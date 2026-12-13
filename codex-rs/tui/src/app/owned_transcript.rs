@@ -2,7 +2,7 @@
 //! A docked side conversation paints its neighbor before the centered dialog.
 //! Painting records the screen regions used by selection and pointer input.
 //! Input that depends on those regions refreshes the layout before using them.
-//! Reserve a cleared row below activity and previews, immediately above the composer.
+//! Convex keeps reading controls above activity and reserves a tip row below it.
 //! Slash suggestions overlay already-painted rows so opening or closing them leaves transcript
 //! geometry unchanged. Turn tips remain outside transcript history; their painted rows are selectable.
 //! Plain Enter returns an empty composer to latest after transcript interactions and prompt editing.
@@ -45,6 +45,7 @@ use ratatui::widgets::Widget;
 pub(super) struct ConversationFrame {
     inset: Option<Rect>,
     pub(super) command_center: Option<Rect>,
+    pub(super) chat_targets: Vec<(Rect, super::chat_strip::Action)>,
     pub(super) sidebar: Option<sidebar::SidebarLayout>,
     pub(super) chat_strip: Option<Rect>,
     pub(super) restore_header: Option<Rect>,
@@ -99,6 +100,7 @@ pub(super) struct PreparedConversation {
     hint_focus: HintFocus,
     floating_shortcuts: bool,
     area: Rect,
+    column: Rect,
     transcript_width: u16,
     composer: Option<ComposerState>,
     composer_hint: Option<HyperlinkLine>,
@@ -140,7 +142,7 @@ impl PreparedConversation {
             }
             selection.render(frame.buffer);
         }
-        chat_widget.note_rendered_width(self.area.width);
+        chat_widget.note_rendered_width(self.column.width);
         if let Some(position) = bottom.cursor_pos(bottom_area)
             && self.area.contains(position.into())
         {
@@ -380,6 +382,14 @@ impl App {
             }
             None => (None, None),
         };
+        let show_chat_header = crate::conversation::enabled()
+            && tui.is_owned_screen()
+            && caller_inset.is_none()
+            && available.is_some()
+            && !self.agents_overview_present()
+            && self.chat_widget.dot_room.is_none()
+            && content.width >= 20
+            && content.height >= 6;
         let restore_header = (layout.is_none()
             && strip.is_none()
             && caller_inset.is_none()
@@ -389,7 +399,7 @@ impl App {
             && !self.reconnect.offline
             && self.chat_widget.sidebar_chooser_available()
             && self.sidebar().is_some_and(|pane| {
-                pane.hidden_content().is_some()
+                (!show_chat_header && pane.hidden_content().is_some())
                     || (self.zoomed_thread.is_none()
                         && content.width < side_pane::MIN_SPLIT_WIDTH
                         && pane.visible_content().is_some())
@@ -406,6 +416,41 @@ impl App {
         self.conversation_frame.sidebar = layout;
         self.conversation_frame.chat_strip = strip;
         self.conversation_frame.restore_header = restore_header.map(|areas| areas[0]);
+        self.conversation_frame.chat_targets.clear();
+        let mut companion_area = self.conversation_frame.side_pane().map(|panes| {
+            let area = panes.passive;
+            if crate::conversation::enabled() {
+                area
+            } else {
+                Rect {
+                    width: self.local_settings.conversation_width(area.width),
+                    ..area
+                }
+            }
+        });
+        let main = companion_area
+            .as_mut()
+            .filter(|area| area.x < prepared.area.x)
+            .unwrap_or(&mut prepared.area);
+        let chat_header = (show_chat_header
+            && !self.conversation_frame.panel_covers_transcript()
+            && main.width >= 20
+            && main.height >= 6)
+            .then(|| {
+                let [header, body] = side_pane::tab_and_body(*main);
+                *main = if body.height >= 19 {
+                    side_pane::tab_and_body(body)[1]
+                } else {
+                    body
+                };
+                header
+            });
+        if crate::conversation::enabled()
+            && !self.agents_overview_present()
+            && self.chat_widget.dot_room.is_none()
+        {
+            prepared.area = crate::conversation::controls_area(prepared.area);
+        }
         self.conversation_frame.sidebar_input =
             self.sidebar().map(sidebar::SidebarPane::input_state);
         let divider = self.conversation_frame.divider_area();
@@ -514,6 +559,20 @@ impl App {
                 }
             }
             painted = self.paint_conversation(frame, &prepared);
+            if crate::conversation::enabled() {
+                let thread = self.thread_views.current_mut();
+                let hover = hover_mouse
+                    .filter(|_| thread.chat_widget.no_modal_or_popup_active())
+                    .map(|mouse| (mouse.column, mouse.row).into());
+                thread.transcript_view.paint_reply_copy(
+                    hover,
+                    &thread.transcript_cells,
+                    frame.buffer,
+                );
+            }
+            if let Some(header) = chat_header {
+                self.paint_chat_strip(header, frame.buffer);
+            }
             if let Some(local_workspace) =
                 displayed.and_then(|source| self.check_local_image_workspace(source))
             {
@@ -536,6 +595,8 @@ impl App {
                             && self.threads.agent_navigation.is_parent_owned(id)
                     });
                     let local_workspace = self.check_local_image_workspace(panes.passive_thread);
+                    // Account limits travel with the active view. Context and model are per thread.
+                    let limits = self.chat_widget.conversation_limits();
                     let key = self.thread_view_key(panes.passive_thread);
                     let focused = &self.transcript_view;
                     let preferences = (
@@ -544,9 +605,10 @@ impl App {
                         focused.image_protocol,
                         focused.cell_size,
                     );
-                    if let Some(peer) = self
-                        .thread_views
-                        .get_including_voice_mut(key, &mut self.background_voice)
+                    if let Some(area) = companion_area
+                        && let Some(peer) = self
+                            .thread_views
+                            .get_including_voice_mut(key, &mut self.background_voice)
                     {
                         let view = &mut peer.transcript_view;
                         (
@@ -555,13 +617,15 @@ impl App {
                             view.image_protocol,
                             view.cell_size,
                         ) = preferences;
-                        panes.paint_companion(
+                        side_pane::SidePaneLayout::paint_companion(
+                            area,
                             peer,
                             frame,
                             &self.local_settings,
                             &self.keymap,
                             &frames,
                             watch_only,
+                            limits,
                         );
                         if let Some(local_workspace) = local_workspace {
                             peer.transcript_view
@@ -836,11 +900,27 @@ impl App {
                 frame.cursor_position = None;
                 self.conversation_frame.close_buttons = buttons;
             }
-            if let Some(area) = self.hover_target_area(hover_mouse, frame.buffer) {
+            if let Some(area) = hover_mouse
+                .filter(|m| m.modifiers.is_empty())
+                .and_then(|m| self.conversation_button_at((m.column, m.row).into()))
+            {
+                frame
+                    .buffer
+                    .set_style(area, crate::conversation::hovered_button_style());
+            } else if let Some(area) = self.hover_target_area(hover_mouse, frame.buffer) {
                 super::link_hover::paint_hover_foreground(area, frame.buffer);
             }
             if let Some(center) = center {
-                self.paint_command_center(frame, center, available, &frames, center_hints);
+                self.paint_command_center(
+                    frame,
+                    center,
+                    available,
+                    &frames,
+                    center_hints,
+                    hover_mouse
+                        .filter(|mouse| mouse.modifiers.is_empty())
+                        .map(|mouse| (mouse.column, mouse.row).into()),
+                );
                 if available.is_some() {
                     side_pane::paint_divider(
                         frame,
@@ -868,6 +948,13 @@ impl App {
         if hover_mouse != self.hover_pointer(tui, tui.link_hover.mouse) {
             frames.schedule_frame();
         }
+        if crate::conversation::enabled() && !tui.is_terminal_focused() {
+            painted.delayed_frames[1] = None;
+            self.chat_widget
+                .empty_state_animation
+                .borrow_mut()
+                .pause_clock();
+        }
         self.finish_conversation(tui, painted)
     }
 
@@ -882,7 +969,15 @@ impl App {
         self.conversation_frame.chat_strip = None;
         self.conversation_frame.restore_header = None;
         let area = self.conversation_area(viewport);
-        self.resize_owned_conversation(area.width);
+        let column = if crate::conversation::enabled()
+            && !self.agents_overview_present()
+            && self.chat_widget.dot_room.is_none()
+        {
+            crate::conversation::reading_area(area, self.local_settings.tui.max_conversation_width)
+        } else {
+            area
+        };
+        self.resize_owned_conversation(column.width);
         self.sync_warnings();
         let motion = MotionMode::from_animations_enabled(
             self.local_settings.tui.animations && self.local_settings.tui.effects.shimmer,
@@ -893,11 +988,11 @@ impl App {
         } else {
             "esc latest"
         };
-        self.sync_owned_transcript(area.width);
+        self.sync_owned_transcript(column.width);
         let transcript_width = self
             .chat_widget
-            .history_wrap_width(area.width)
-            .min(area.width);
+            .history_wrap_width(column.width)
+            .min(column.width);
         let composer_hint = if self
             .chat_widget
             .rendered_selection
@@ -926,6 +1021,7 @@ impl App {
             hint_focus: HintFocus::Active,
             floating_shortcuts: false,
             area,
+            column,
             transcript_width,
             composer,
             composer_hint,
@@ -954,6 +1050,7 @@ impl App {
         }
         let PreparedConversation {
             area,
+            column,
             transcript_width,
             composer,
             latest_navigation,
@@ -1032,7 +1129,7 @@ impl App {
             bottom_height,
         );
         let mut transcript_area = Rect::new(
-            area.x,
+            column.x,
             area.y,
             transcript_width,
             rows_above_composer.saturating_sub(u16::from(composer_gap.is_none())),
@@ -1085,12 +1182,17 @@ impl App {
             .render_first_screen(
                 area,
                 Rect {
+                    x: area.x,
                     width: area.width,
                     ..view.remaining_area()
                 },
                 frame.buffer,
                 composer,
-                MotionMode::from_animations_enabled(self.local_settings.tui.animations),
+                MotionMode::from_animations_enabled(
+                    self.local_settings.tui.animations
+                        && (!crate::conversation::enabled()
+                            || self.local_settings.tui.effects.welcome),
+                ),
             );
         bottom.render(bottom_area, frame.buffer);
         if let (Some(tip), Some(area)) = (completion_tip, completion_tip_area) {
@@ -1098,13 +1200,14 @@ impl App {
         }
         let follow_area = if let Some(gap) = composer_gap.as_ref() {
             Some(Rect {
+                x: column.x,
                 width: transcript_width,
                 ..gap.area.get()
             })
         } else {
             (bottom_area.y > area.y).then(|| {
                 Rect::new(
-                    area.x,
+                    column.x,
                     bottom_area.y - 1,
                     transcript_width,
                     /*height*/ 1,
@@ -1210,6 +1313,7 @@ impl App {
             height: footer_height,
             ..area
         };
+        body.x = prepared.column.x;
         body.width = prepared.transcript_width;
         view.render_with_turn_tip_space(
             body,
@@ -1235,7 +1339,9 @@ impl App {
             .borrow_mut()
             .areas
             .clear();
-        thread_view.chat_widget.note_rendered_width(area.width);
+        thread_view
+            .chat_widget
+            .note_rendered_width(prepared.column.width);
         let first_image = frame.image_placements.len();
         frame.image_placements.extend(view.image_placements());
         let tick = (view.is_loading_history()
@@ -1324,7 +1430,7 @@ impl App {
             .conversation_frame
             .inset
             .map_or(viewport, |area| area.intersection(viewport));
-        if !self.agents_overview_present() {
+        if !crate::conversation::enabled() && !self.agents_overview_present() {
             area.width = self.local_settings.conversation_width(area.width);
         }
         area
@@ -1664,7 +1770,7 @@ impl App {
             }
             TuiEvent::Mouse(mouse) => thread_view
                 .transcript_view
-                .handle_mouse(*mouse, &thread_view.transcript_cells),
+                .handle_reply_mouse(*mouse, &thread_view.transcript_cells),
             TuiEvent::Paste(text) => {
                 if self.transcript_view.is_select_mode()
                     && !self.transcript_view.is_search_editing()

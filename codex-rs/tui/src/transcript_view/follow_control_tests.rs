@@ -81,6 +81,24 @@ fn empty_click_restores_following_but_not_an_existing_pause() {
 }
 
 #[test]
+fn conversation_uses_one_return_control_and_preserves_history_errors() {
+    crate::conversation::with_enabled(|| {
+        let cells = vec![cell("one\ntwo\nthree\nfour")];
+        let mut view = TranscriptView::default();
+        paint(&mut view, &cells, 50);
+        view.scroll(&cells, -1);
+        let buf = paint(&mut view, &cells, 50);
+        assert!(crate::transcript_view::tests::text(&buf).contains("Back to bottom"));
+        let footer = |view: &TranscriptView| {
+            view.footer_with_navigation(50, crate::motion::MotionMode::Reduced, "enter/esc latest")
+        };
+        assert!(footer(&view).is_none());
+        view.history = TranscriptHistoryState::Failed;
+        assert!(footer(&view).unwrap().text.to_string().contains("Retry"));
+    });
+}
+
+#[test]
 fn no_op_scroll_keeps_following_and_real_scroll_pauses() {
     let cells = vec![cell("one\ntwo")];
     let mut view = TranscriptView::default();

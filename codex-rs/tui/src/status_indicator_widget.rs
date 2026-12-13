@@ -292,6 +292,40 @@ pub(crate) struct StatusIndicator<'a> {
     timer: &'a StatusTimer,
 }
 
+impl StatusTimer {
+    pub(crate) fn activity_line(
+        &self,
+        label: Line<'static>,
+        width: Option<u16>,
+        now: Instant,
+        interrupt: Option<ShortcutHint>,
+        terminals: Option<String>,
+    ) -> Line<'static> {
+        let elapsed = fmt_elapsed_compact(self.display_elapsed_at(now).as_secs());
+        let mut spans = vec![format!("  {elapsed}").dim()];
+        if let Some(key) = interrupt {
+            spans.push("  ".into());
+            spans.extend(key.spans());
+            spans.push(" stop".dim());
+        }
+        if let Some(message) = terminals {
+            spans.push(format!("  ·  {message}").dim());
+        }
+        let suffix = Line::from(spans);
+        let mut line = if let Some(width) = width {
+            let budget = usize::from(width)
+                .saturating_sub(2 + line_width(&suffix))
+                .max(8);
+            truncate_line_with_ellipsis_if_overflow(label, budget)
+        } else {
+            label
+        };
+        line.spans.insert(0, "● ".fg(crate::conversation::accent()));
+        line.spans.extend(suffix.spans);
+        line
+    }
+}
+
 impl StatusIndicator<'_> {
     pub(crate) fn without_interrupt_hint(mut self) -> Self {
         self.show_interrupt_hint = false;
@@ -303,6 +337,42 @@ impl StatusIndicator<'_> {
     fn lines(&self, width: u16) -> Vec<Line<'static>> {
         let row = self.row;
         let now = row.prepared_at.unwrap_or_else(Instant::now);
+        let mut header = if crate::conversation::enabled() {
+            self.timer.activity_line(
+                Line::from(row.header_spans(now, usize::from(width.saturating_sub(2)))),
+                Some(width),
+                now,
+                row.interrupt_binding.filter(|_| self.show_interrupt_hint),
+                row.inline_message.clone(),
+            )
+        } else {
+            self.standard_header(width, now)
+        };
+        let mut hook_overflow = None;
+        if let Some(message) = &row.hook_status_message {
+            if line_width(&header) + display_width(" · ") + display_width(message)
+                <= usize::from(width)
+            {
+                header.spans.extend([" · ".dim(), message.clone().dim()]);
+            } else {
+                hook_overflow = Some(truncate_line_with_ellipsis_if_overflow(
+                    Line::from(vec![DETAILS_PREFIX.dim(), message.clone().dim()]),
+                    usize::from(width),
+                ));
+            }
+        }
+        let mut lines = Vec::new();
+        lines.push(truncate_line_with_ellipsis_if_overflow(
+            header,
+            usize::from(width),
+        ));
+        lines.extend(hook_overflow);
+        lines.extend(row.wrapped_details_lines(width));
+        lines
+    }
+
+    fn standard_header(&self, width: u16, now: Instant) -> Line<'static> {
+        let row = self.row;
         let elapsed_duration = self.timer.display_elapsed_at(now);
         let pretty_elapsed = fmt_elapsed_compact(elapsed_duration.as_secs());
         let progress =
@@ -338,28 +408,7 @@ impl StatusIndicator<'_> {
             spans.push(message.clone().dim());
         }
 
-        let mut header = Line::from(spans);
-        let mut hook_overflow = None;
-        if let Some(message) = &row.hook_status_message {
-            if line_width(&header) + display_width(" · ") + display_width(message)
-                <= usize::from(width)
-            {
-                header.spans.extend([" · ".dim(), message.clone().dim()]);
-            } else {
-                hook_overflow = Some(truncate_line_with_ellipsis_if_overflow(
-                    Line::from(vec![DETAILS_PREFIX.dim(), message.clone().dim()]),
-                    usize::from(width),
-                ));
-            }
-        }
-        let mut lines = Vec::new();
-        lines.push(truncate_line_with_ellipsis_if_overflow(
-            header,
-            usize::from(width),
-        ));
-        lines.extend(hook_overflow);
-        lines.extend(row.wrapped_details_lines(width));
-        lines
+        Line::from(spans)
     }
 }
 

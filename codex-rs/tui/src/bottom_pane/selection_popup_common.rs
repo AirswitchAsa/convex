@@ -389,7 +389,7 @@ pub(crate) struct RenderedRows {
     pub(crate) has_below: bool,
 }
 
-fn render_rows_inner(
+pub(super) fn render_rows_inner(
     area: Rect,
     buf: &mut Buffer,
     rows_all: &[GenericDisplayRow],
@@ -397,6 +397,7 @@ fn render_rows_inner(
     max_results: usize,
     empty_message: &str,
     column_width: ColumnWidthConfig,
+    mut targets: Option<&mut Vec<(Rect, usize)>>,
 ) -> RenderedRows {
     if rows_all.is_empty() {
         if area.height > 0 {
@@ -457,6 +458,7 @@ fn render_rows_inner(
         clipped |= wrapped.len() > usize::from(area.bottom().saturating_sub(cur_y));
 
         // Render the wrapped lines.
+        let top = cur_y;
         let mut rendered_item = false;
         for line in wrapped {
             if cur_y >= area.y + area.height {
@@ -476,6 +478,9 @@ fn render_rows_inner(
             rendered_item = true;
         }
         if rendered_item {
+            if let Some(targets) = targets.as_mut() {
+                targets.push((Rect::new(area.x, top, area.width, cur_y - top), i));
+            }
             rendered_items += 1;
         }
     }
@@ -532,6 +537,7 @@ pub(crate) fn render_rows(
         max_results,
         empty_message,
         ColumnWidthConfig::default(),
+        None,
     )
     .lines
 }
@@ -559,6 +565,7 @@ pub(crate) fn render_rows_with_col_width_mode(
         max_results,
         empty_message,
         column_width,
+        None,
     )
 }
 

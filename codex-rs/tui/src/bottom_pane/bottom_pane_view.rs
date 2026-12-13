@@ -105,6 +105,10 @@ pub(crate) trait BottomPaneView: Renderable {
         None
     }
 
+    fn picker_row_at(&mut self, _point: ratatui::layout::Position, _accept: bool) -> bool {
+        false
+    }
+
     /// Actual item index for list-based views that want to preserve selection
     /// across external refreshes.
     fn selected_index(&self) -> Option<usize> {

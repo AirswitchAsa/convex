@@ -129,6 +129,24 @@ impl TextLayout {
         })
     }
 
+    pub(in crate::transcript_view) fn reply_range(&self, row: usize) -> Option<Range<usize>> {
+        let line = self.rows.get(row)?;
+        if line.source.is_empty() && line.line_end.is_none() {
+            return None;
+        }
+        let offset = line.source.start;
+        if let Some(id) = self.block_at(offset) {
+            let block = &self.blocks()[id];
+            if matches!(block.kind, Kind::Code | Kind::Table) && !block.range.is_empty() {
+                return Some(block.range.clone());
+            }
+        }
+        let text = self.text();
+        let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+        let end = text[offset..].find('\n').map_or(text.len(), |i| offset + i);
+        (!text[start..end].trim().is_empty()).then_some(start..end)
+    }
+
     pub(in crate::transcript_view) fn block_at(&self, offset: usize) -> Option<usize> {
         let index = self.block_index();
         let blocks = &index.ranges[..index.parser_blocks];

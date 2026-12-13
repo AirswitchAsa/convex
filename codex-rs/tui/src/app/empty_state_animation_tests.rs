@@ -24,6 +24,7 @@ fn text(buffer: &Buffer) -> String {
                 .map(ratatui::buffer::Cell::symbol)
                 .collect::<String>()
                 .replace(&project, &normalized_project)
+                .replace(crate::version::CODEX_CLI_VERSION, "<VERSION>")
                 .trim_end()
                 .to_string()
         })

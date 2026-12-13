@@ -23,7 +23,7 @@ pub(super) struct Request {
     pub(super) path: Arc<Path>,
     pub(super) columns: u16,
     pub(super) kind: PreviewKind,
-    pub(super) protocol: ImageProtocol,
+    pub(super) protocol: Option<ImageProtocol>,
     pub(super) cell_size: Option<(u32, u32)>,
 }
 
@@ -41,6 +41,7 @@ impl PartialEq for Request {
 struct Pixels {
     file: Option<ImageFile>,
     preview: Option<PreparedImage>,
+    thumbnail: Option<Arc<image::RgbaImage>>,
     fitted: Option<(u16, Arc<TranscriptImage>)>,
 }
 
@@ -54,6 +55,10 @@ impl TranscriptImages {
     fn get(&self, request: &Request) -> Option<&Pixels> {
         let (_, image) = self.cache.iter().find(|(key, _)| key == request)?;
         Some(image)
+    }
+
+    pub(super) fn thumbnail(&self, request: &Request) -> Option<Arc<image::RgbaImage>> {
+        self.get(request)?.thumbnail.clone()
     }
 
     pub(super) fn fitted(
@@ -84,7 +89,8 @@ impl TranscriptImages {
     /// Return the cell whose cached text layout can now include a preview.
     pub(super) fn poll(&mut self) -> Option<Weak<dyn HistoryCell>> {
         let (request, pixels) = self.loading.poll()?;
-        let updated = pixels.preview.as_ref().map(|_| request.reply.clone());
+        let updated =
+            (pixels.preview.is_some() || pixels.thumbnail.is_some()).then(|| request.reply.clone());
         self.cache.push((request, pixels));
         updated
     }
@@ -104,7 +110,7 @@ impl TranscriptImages {
         // A held layout records its missing size so it can refresh when
         // dimensions arrive. Only start decoding once the raster can fit.
         let visible: Vec<_> = visible
-            .filter(|r| r.protocol != ImageProtocol::Sixel || r.cell_size.is_some())
+            .filter(|r| r.protocol != Some(ImageProtocol::Sixel) || r.cell_size.is_some())
             .collect();
         let Some(&request) = visible
             .iter()
@@ -133,16 +139,28 @@ impl TranscriptImages {
                 PreparedImage::load_for_cells(
                     file,
                     request.columns,
-                    request.protocol,
+                    request.protocol?,
                     request.kind,
                     request.cell_size,
                 )
             });
+            let thumbnail = if request.protocol.is_none() && request.columns > 0 {
+                file.as_ref().and_then(ImageFile::read).map(|preview| {
+                    Arc::new(
+                        preview
+                            .thumbnail(u32::from(request.columns.min(72)), 36)
+                            .into_rgba8(),
+                    )
+                })
+            } else {
+                None
+            };
             (
                 request,
                 Pixels {
                     file,
                     preview,
+                    thumbnail,
                     fitted: None,
                 },
             )

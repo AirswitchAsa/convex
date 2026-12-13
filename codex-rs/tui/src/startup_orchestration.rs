@@ -429,6 +429,7 @@ pub(super) async fn run_main_inner(
         screen.transcript_mode.is_owned(),
         screen.use_alt_screen,
     );
+    crate::conversation::init(screen.transcript_mode.is_owned(), &codex_home);
     let mut startup_draft = startup_draft::StartupDraft::new(
         initialized_terminal,
         terminal_restore_guard,

@@ -268,8 +268,7 @@ impl App {
                 );
             }
         } else if self.agents_overview.workspace.is_open() {
-            self.focus_workspace_composer(tui);
-            self.repaint_agents_overview();
+            self.finish_workspace_selection(tui);
         }
         Ok(control)
     }

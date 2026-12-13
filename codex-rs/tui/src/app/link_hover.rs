@@ -41,6 +41,14 @@ impl App {
         let buffer = tui.terminal.previous_buffer();
         if self.hovered_sidebar_target(previous_position)
             != self.hovered_sidebar_target(current_position)
+            || self.hovered_workspace_row(previous_position)
+                != self.hovered_workspace_row(current_position)
+            || self
+                .transcript_view
+                .hovered_reply(previous_position, &self.transcript_cells)
+                != self
+                    .transcript_view
+                    .hovered_reply(current_position, &self.transcript_cells)
             || [previous_position, current_position]
                 .into_iter()
                 .flatten()
@@ -60,6 +68,15 @@ impl App {
                 && self.pane_resize.is_none()
                 && self.sidebar().is_none_or(|pane| pane.close.is_none())
         })
+    }
+
+    pub(super) fn conversation_button_at(&self, point: Position) -> Option<Rect> {
+        if !crate::conversation::enabled() || !self.chat_widget.no_modal_or_popup_active() {
+            return None;
+        }
+        self.chat_strip_target(point)
+            .map(|(rect, _)| rect)
+            .or_else(|| self.chat_widget.conversation_button_at(point))
     }
 
     pub(super) fn hover_target_area(
@@ -93,6 +110,11 @@ impl App {
         }
         if !ordinary_input {
             return None;
+        }
+        if mouse.modifiers.is_empty()
+            && let Some(area) = self.conversation_button_at(point)
+        {
+            return Some(area);
         }
         if self.chat_widget.status_line_area().contains(point)
             || ((passive || !self.transcript_view.is_select_mode())
@@ -271,10 +293,16 @@ impl App {
         {
             PointerShape::Resize
         } else if self.chat_widget.no_modal_or_popup_active()
-            && tui
-                .link_hover
-                .mouse
-                .is_some_and(|mouse| self.transcript_link_at(mouse).is_some())
+            && tui.link_hover.mouse.is_some_and(|mouse| {
+                (mouse.modifiers.is_empty()
+                    && (self
+                        .conversation_button_at((mouse.column, mouse.row).into())
+                        .is_some()
+                        || self
+                            .hovered_workspace_row(Some((mouse.column, mouse.row).into()))
+                            .is_some()))
+                    || self.transcript_link_at(mouse).is_some()
+            })
         {
             PointerShape::Link
         } else {

@@ -486,9 +486,44 @@ fn hidden_initial_entries_do_not_add_a_separator_but_visible_entries_do() {
 
     Live
     ");
-    // Scrolling past the first visible entry must stop at its content, not its separator.
-    view.scroll(&cells, /*rows*/ -100);
+    for rows in [-1, -1, -100] {
+        view.scroll(&cells, rows);
+        assert_eq!(render(&mut view, &cells, /*width*/ 20, /*height*/ 5), frame);
+        assert!(view.is_following());
+    }
+    view.jump_to_beginning(&cells);
     assert_eq!(render(&mut view, &cells, /*width*/ 20, /*height*/ 5), frame);
+}
+
+#[test]
+fn repeated_wheel_up_holds_first_visible_row_while_loading_older_history() {
+    let mut cells = vec![cell(""), cell(""), cell("one\ntwo\nthree\nfour")];
+    let mut view = TranscriptView {
+        history: TranscriptHistoryState::LoadingOlder,
+        ..TranscriptView::default()
+    };
+    render(&mut view, &cells, /*width*/ 20, /*height*/ 3);
+    let wheel = MouseEvent {
+        kind: MouseEventKind::ScrollUp,
+        column: 1,
+        row: 1,
+        modifiers: KeyModifiers::NONE,
+    };
+    for _ in 0..5 {
+        view.handle_mouse(wheel, &cells);
+        let frame = render(&mut view, &cells, /*width*/ 20, /*height*/ 3);
+        assert_eq!(text(&frame), "one\ntwo\nthree");
+    }
+    cells.insert(/*index*/ 2, cell("zero"));
+    view.history_loaded(&cells, 2..3);
+    let frame = render(&mut view, &cells, /*width*/ 20, /*height*/ 3);
+    assert_eq!(text(&frame), "one\ntwo\nthree");
+    view.handle_mouse(wheel, &cells);
+    let frame = render(&mut view, &cells, /*width*/ 20, /*height*/ 3);
+    assert_eq!(text(&frame), "\none\ntwo");
+    view.handle_mouse(wheel, &cells);
+    let frame = render(&mut view, &cells, /*width*/ 20, /*height*/ 3);
+    assert_eq!(text(&frame), "zero\n\none");
 }
 
 #[test]

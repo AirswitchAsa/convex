@@ -11,6 +11,56 @@ use ratatui::buffer::Buffer;
 use ratatui::buffer::Cell;
 
 #[test]
+fn conversation_sidecar_refreshes_the_list_and_returns_from_tabs() {
+    use crate::sidebar_tab_strip::TabState;
+    use crate::sidebar_tab_strip::TabTarget;
+
+    crate::conversation::with_enabled(|| {
+        let area = Rect::new(0, 0, 50, 20);
+        let pane = super::super::sidebar::SidebarPane::default();
+        let mut buffer = Buffer::empty(area);
+        sidebar_chooser::paint(
+            true,
+            area,
+            &mut buffer,
+            Line::default(),
+            pane.chat_tabs(),
+            0,
+            &sidebar_chooser::SidebarStyle {
+                new_chat: NewChatState::Available,
+                use_theme_colors: false,
+                motion: crate::motion::MotionMode::Reduced,
+                frames: &tui::FrameRequester::test_dummy(),
+                hovered_choice: None,
+                full_path: None,
+                path_scroll: 0,
+            },
+        );
+        assert!(buffer_text(&buffer).contains("Sidecar"));
+        for (chooser, glyph) in [
+            (TabState::Active, "↻"),
+            (TabState::Inactive, "↻"),
+            (TabState::Absent, "≡"),
+        ] {
+            let targets = sidebar_chooser::tab_strip(
+                area,
+                chooser,
+                TabState::Absent,
+                pane.chat_tabs(),
+                None,
+                |_, _| String::new(),
+                &mut buffer,
+            );
+            let (_, hit) = targets
+                .iter()
+                .find(|(target, _)| *target == TabTarget::Add)
+                .unwrap();
+            assert_eq!(buffer[(hit.x + 1, hit.y)].symbol(), glyph);
+        }
+    });
+}
+
+#[test]
 fn sidebar_files_chooser_matches_the_grouped_file_inventory() -> color_eyre::eyre::Result<()> {
     let workspace = tempfile::tempdir()?;
     std::fs::create_dir(workspace.path().join("folder.with-dot"))?;

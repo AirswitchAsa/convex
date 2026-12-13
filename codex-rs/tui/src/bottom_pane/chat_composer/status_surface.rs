@@ -104,6 +104,8 @@ impl ChatComposer {
         let status = self.footer.status_line_value.as_ref();
         if status.is_some_and(|status| status.as_native().is_none())
             || self.footer.active_agent_label.is_none()
+            || (crate::conversation::enabled()
+                && self.footer.side_conversation_context_label.is_some())
             || focus == StatusLineFocus::Unfocused
         {
             return use_status(status);

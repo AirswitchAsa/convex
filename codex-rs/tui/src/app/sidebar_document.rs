@@ -261,6 +261,22 @@ impl Document {
         self.path.basename().unwrap_or_default()
     }
 
+    pub(super) async fn open_in_default_app(
+        &self,
+        server: &AppServerSession,
+        events: &crate::app_event_sender::AppEventSender,
+    ) -> bool {
+        let DocumentSource::File { thread, .. } = self.source else {
+            return false;
+        };
+        let link = FileLink {
+            path: self.path.inferred_native_path_string(),
+            location: None,
+        };
+        self.backend == server.backend_id()
+            && open_local_file::try_open(server, thread, &link, events).await
+    }
+
     fn opens_live_on_enter(&self) -> bool {
         if !matches!(self.access, DocumentAccess::Model { .. }) {
             return false;
@@ -466,8 +482,16 @@ impl Document {
             return None;
         }
         if self.is_model_snapshot() && body.height > 1 {
-            let open = (hint_focus.is_active() && self.opens_live_on_enter())
-                .then(|| Hint::key("enter", "open live"));
+            let open = (hint_focus.is_active() && self.opens_live_on_enter()).then(|| {
+                Hint::key(
+                    "enter",
+                    if crate::conversation::enabled() {
+                        "open"
+                    } else {
+                        "open live"
+                    },
+                )
+            });
             let banner = std::iter::once(Hint::Status("Snapshot".dim().into())).chain(open);
             HintFocus::Active
                 .render_row(banner, body.width)
@@ -967,6 +991,9 @@ impl App {
                     && let Some(parent) = parent
                     && doc.opens_live_on_enter()
                 {
+                    if Box::pin(doc.open_in_default_app(server, &self.app_event_tx)).await {
+                        return true;
+                    }
                     doc.access = DocumentAccess::User;
                     if matches!(doc.state, State::Failed { .. }) {
                         doc.state = State::Loading(Instant::now());
@@ -1116,6 +1143,7 @@ impl App {
         match action {
             Some(ViewAction::OpenDocument(link)) => {
                 if let Some(doc) = pane.documents.get(&id)
+                    && doc.backend == server.backend_id()
                     && let DocumentSource::File { thread: source, .. } = doc.source
                     && let Some(parent) = doc.path.parent()
                 {
@@ -1123,8 +1151,22 @@ impl App {
                         .resolve_against(&parent, /*user_home_dir*/ None)
                     {
                         Ok(path) if !path.to_url().has_host() => {
-                            let original_path =
-                                AppServerPath::from_app_server(path.inferred_native_path_string());
+                            let file = FileLink {
+                                path: path.inferred_native_path_string(),
+                                location: None,
+                            };
+                            if Box::pin(open_local_file::try_open(
+                                server,
+                                source,
+                                &file,
+                                &self.app_event_tx,
+                            ))
+                            .await
+                            {
+                                tui.frame_requester().schedule_frame();
+                                return true;
+                            }
+                            let original_path = AppServerPath::from_app_server(file.path);
                             self.open_resolved_document(
                                 tui,
                                 server,

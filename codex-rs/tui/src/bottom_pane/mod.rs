@@ -534,28 +534,35 @@ impl BottomPane {
     }
 
     pub(crate) fn agents_navigation_key_available(&self) -> bool {
-        let left = KeyEvent::from(KeyCode::Left);
-        self.composer.agents_navigation_key_available()
-            && !crate::keymap::keymap_action_ids()
-                .filter(|action| {
-                    matches!(
-                        action.context,
-                        KeymapContext::Global | KeymapContext::Chat | KeymapContext::Voice
-                    )
-                })
-                .any(|action| {
-                    crate::keymap::bindings_for_action(
-                        &self.keymap,
-                        action.context.config_name(),
-                        action.action,
-                    )
-                    .is_some_and(|bindings| bindings.is_pressed(left))
-                })
+        self.composer.agents_navigation_key_available() && self.pane_arrow_unclaimed(KeyCode::Left)
+    }
+
+    pub(crate) fn pane_arrow_available(&self, arrow: KeyCode) -> bool {
+        self.composer.pane_arrow_available(arrow) && self.pane_arrow_unclaimed(arrow)
+    }
+
+    fn pane_arrow_unclaimed(&self, arrow: KeyCode) -> bool {
+        let key = KeyEvent::from(arrow);
+        !crate::keymap::keymap_action_ids()
+            .filter(|action| {
+                matches!(
+                    action.context,
+                    KeymapContext::Global | KeymapContext::Chat | KeymapContext::Voice
+                )
+            })
+            .any(|action| {
+                crate::keymap::bindings_for_action(
+                    &self.keymap,
+                    action.context.config_name(),
+                    action.action,
+                )
+                .is_some_and(|bindings| bindings.is_pressed(key))
+            })
             && !self.keymap.chords.bindings.iter().any(|binding| {
                 matches!(
                     binding.action.context,
                     KeymapContext::Global | KeymapContext::Chat | KeymapContext::Voice
-                ) && binding.chord.prefix.is_press(left)
+                ) && binding.chord.prefix.is_press(key)
             })
     }
 
@@ -1670,7 +1677,14 @@ impl BottomPane {
         if params.footer_hint.is_none()
             || params.footer_hint.as_ref() == Some(&popup_consts::standard_popup_hint_line())
         {
-            params.footer_hint = Some(popup_consts::picker_hint_line_for_keymap(&self.keymap.list));
+            let mut hint = popup_consts::picker_hint_line_for_keymap(&self.keymap.list);
+            if params.view_id == Some(crate::conversation::THEME_PICKER) {
+                // Inherit the live palette while previewing across light and dark themes.
+                for span in &mut hint.spans {
+                    span.style.fg = None;
+                }
+            }
+            params.footer_hint = Some(hint);
         }
     }
 
@@ -2066,7 +2080,8 @@ impl BottomPane {
     /// overlays or popups and not running a task. This is the safe context to
     /// use Esc-Esc for backtracking from the main view.
     pub(crate) fn is_normal_backtrack_mode(&self) -> bool {
-        !self.is_task_running
+        !crate::conversation::enabled()
+            && !self.is_task_running
             && !self.shortcut_overlay_visible()
             && self.can_launch_external_editor()
             && !self.inline_banner_accepts_dismissal()
@@ -2175,6 +2190,36 @@ impl BottomPane {
             return false;
         }
         self.composer.prepare_mouse(event)
+    }
+
+    pub(crate) fn picker_row_at(&mut self, point: ratatui::layout::Position, accept: bool) -> bool {
+        let Some(view) = self.view_stack.last_mut() else {
+            return false;
+        };
+        if !view.picker_row_at(point, accept) {
+            return false;
+        }
+        if view.is_complete() {
+            let completion = view.completion();
+            self.pop_active_view_with_completion(completion);
+        }
+        self.request_redraw();
+        true
+    }
+
+    pub(crate) fn conversation_button_at(&self, point: ratatui::layout::Position) -> Option<Rect> {
+        self.composer.button_at(point)
+    }
+
+    pub(crate) fn clicked_model(&self, event: crossterm::event::MouseEvent) -> bool {
+        self.composer.clicked_model(event)
+    }
+
+    pub(crate) fn click_send(
+        &mut self,
+        event: crossterm::event::MouseEvent,
+    ) -> Option<InputResult> {
+        self.composer.click_send(event)
     }
 
     pub(crate) fn handle_composer_mouse(&mut self, event: crossterm::event::MouseEvent) -> bool {
@@ -2718,6 +2763,22 @@ impl BottomPane {
                     /*flex*/ 0,
                     RenderableItem::Owned(Box::new(status.with_timer(&self.status_timer))),
                 );
+            } else if let Some(label) = options.activity_label {
+                let interrupt = if self.composer.is_agent_command()
+                    || self.composer_should_handle_vim_insert_escape(KeyCode::Esc.into())
+                {
+                    None
+                } else {
+                    options.stream_interrupt_key.take()
+                };
+                let line = self.status_timer.activity_line(
+                    label.into(),
+                    None,
+                    Instant::now(),
+                    interrupt,
+                    self.unified_exec_footer.summary_text(),
+                );
+                flex.push(0, RenderableItem::Owned(Box::new(Paragraph::new(line))));
             }
             if self.status.is_none()
                 && let Some(message) = &self.hook_status_message
@@ -2732,7 +2793,10 @@ impl BottomPane {
             }
             // Avoid double-surfacing the same summary and avoid adding an extra
             // row while the status line is already visible.
-            if self.status_widget().is_none() && !self.unified_exec_footer.is_empty() {
+            if self.status_widget().is_none()
+                && options.activity_label.is_none()
+                && !self.unified_exec_footer.is_empty()
+            {
                 flex.push(
                     /*flex*/ 0,
                     RenderableItem::Borrowed(&self.unified_exec_footer),
@@ -2748,14 +2812,21 @@ impl BottomPane {
                 || !self.pending_input_preview.pending_steers.is_empty()
                 || !self.pending_input_preview.rejected_steers.is_empty();
             let has_status_or_footer = self.status_widget().is_some()
+                || options.activity_label.is_some()
                 || self.hook_status_message.is_some()
                 || !self.unified_exec_footer.is_empty();
             let has_inline_previews = has_pending_thread_approvals || has_pending_input;
-            if !has_inline_previews
-                && self.status_widget().is_some()
-                && let Some(tip) = options.working_tip
-            {
+            let compact = options.session_info.is_some() && options.composer_gap.is_some();
+            let working_tip = options
+                .working_tip
+                .filter(|_| !has_inline_previews && self.status_widget().is_some());
+            if let Some(tip) = working_tip {
                 flex.push(/*flex*/ 1, RenderableItem::Borrowed(tip));
+            } else if compact
+                && !has_inline_previews
+                && (self.status_widget().is_some() || options.activity_label.is_some())
+            {
+                flex.push(/*flex*/ 1, RenderableItem::Owned("".into()));
             }
             if has_inline_previews && has_status_or_footer {
                 flex.push(/*flex*/ 0, RenderableItem::Owned("".into()));
@@ -2781,7 +2852,8 @@ impl BottomPane {
             );
             let question_editor = self.questions.as_ref().filter(|q| q.expanded);
             // An empty shared gap already separates activity from the composer.
-            if !has_inline_previews
+            if !compact
+                && !has_inline_previews
                 && has_status_or_footer
                 && options.composer_gap.is_none_or(|gap| gap.needs_separator)
                 && question_editor.is_none_or(|q| q.unanswered_count() > 1)
@@ -2808,11 +2880,15 @@ impl BottomPane {
             // Clip spacing and hints before activity and previews when the composer is tall.
             let above_composer = if let Some(gap) = options.composer_gap {
                 let mut column = FlexRenderable::new();
-                if has_status_or_footer {
+                if compact {
+                    column.push(/*flex*/ 1, RenderableItem::Borrowed(gap));
+                } else if has_status_or_footer {
                     column.push(/*flex*/ 1, RenderableItem::Owned("".into()));
                 }
                 column.push(/*flex*/ 0, RenderableItem::Owned(flex.into()));
-                column.push(/*flex*/ 1, RenderableItem::Borrowed(gap));
+                if !compact {
+                    column.push(/*flex*/ 1, RenderableItem::Borrowed(gap));
+                }
                 column.into()
             } else {
                 flex.into()
@@ -3111,6 +3187,28 @@ mod tests {
         );
         assert!(!pane.is_normal_backtrack_mode());
         pane.handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+        assert!(pane.is_normal_backtrack_mode());
+    }
+
+    #[test]
+    fn conversation_escape_closes_help_without_offering_prompt_rollback() {
+        let (tx, _rx) = unbounded_channel();
+        let mut pane = test_pane(AppEventSender::new(tx));
+        let render = |pane: &BottomPane| {
+            let width = 100;
+            render_snapshot(pane, Rect::new(0, 0, width, pane.desired_height(width)))
+        };
+        crate::conversation::with_enabled(|| {
+            pane.handle_key_event(KeyCode::Char('?').into());
+            let help = render(&pane);
+            assert!(help.contains("Search history"));
+            assert!(!help.contains("Edit last message"));
+            pane.handle_key_event(KeyCode::Esc.into());
+            assert!(!pane.shortcut_overlay_visible());
+            assert!(!pane.is_normal_backtrack_mode());
+            pane.handle_key_event(KeyCode::Esc.into());
+            assert!(!render(&pane).contains("edit previous message"));
+        });
         assert!(pane.is_normal_backtrack_mode());
     }
 
@@ -4000,6 +4098,49 @@ mod tests {
         let height = pane.desired_height(width);
         let area = Rect::new(0, 0, width, height);
         assert_snapshot!("status_only_snapshot", render_snapshot(&pane, area));
+    }
+
+    #[test]
+    fn conversation_activity_stays_above_the_draft_through_streaming() {
+        let (tx, _rx) = unbounded_channel();
+        let mut pane = test_pane(AppEventSender::new(tx));
+        let render = |pane: &BottomPane, label| {
+            let view = pane.as_renderable_with_options(ComposerRenderOptions {
+                separate_status_line: true,
+                command_popup_placement: CommandPopupPlacement::Overlay,
+                activity_label: label,
+                stream_interrupt_key: label.map(|_| crate::key_hint::plain(KeyCode::Esc).into()),
+                ..Default::default()
+            });
+            render_snapshot(&view, Rect::new(0, 0, 80, view.desired_height(80)))
+        };
+        crate::conversation::with_enabled(|| {
+            pane.set_task_running(true);
+            pane.composer
+                .set_text_content("Next question".into(), vec![], vec![]);
+            pane.set_unified_exec_processes(vec!["sleep 5".into()]);
+            let running = render(&pane, None);
+            pane.hide_status_indicator();
+            let writing = render(&pane, Some("Writing"));
+            let position = |s: &str| {
+                s.lines()
+                    .position(|line| line.contains("Next question"))
+                    .unwrap_or_else(|| panic!("missing draft in {s}"))
+            };
+            assert_eq!(position(&running), position(&writing));
+            assert_eq!(writing.matches("esc").count(), 1);
+            let row = writing
+                .lines()
+                .position(|line| line.contains("Writing"))
+                .unwrap();
+            assert!(row < position(&writing));
+            assert_eq!(writing.matches("1 terminal").count(), 1);
+            assert!(writing.lines().nth(row).unwrap().contains("/ps"));
+            pane.set_task_running(false);
+            let idle = render(&pane, None);
+            assert!(!idle.contains("Writing"));
+            assert!(idle.contains("1 terminal"));
+        });
     }
 
     #[test]

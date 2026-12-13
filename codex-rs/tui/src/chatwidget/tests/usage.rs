@@ -112,6 +112,32 @@ fn reset_credit_options_use_generic_copy_when_backend_copy_is_missing() {
 }
 
 #[tokio::test]
+async fn conversation_expiry_tracks_the_earliest_available_reset_credit() {
+    let (mut chat, _rx, _ops) = make_chatwidget_manual(None).await;
+    set_chatgpt_auth(&mut chat);
+    let next = chrono::Utc::now().timestamp() + 86400;
+    let mut redeemed = reset_credit("spent", Some(next - 10));
+    redeemed.status = RateLimitResetCreditStatus::Redeemed;
+    let summary = detailed_reset_credits(
+        3,
+        vec![
+            redeemed,
+            reset_credit("later", Some(next + 300)),
+            reset_credit("permanent", None),
+            reset_credit("soon", Some(next)),
+        ],
+    );
+    let request = chat.start_rate_limit_reset_startup_check();
+    chat.finish_rate_limit_reset_hint_refresh(request, Vec::new(), Ok(summary));
+    let usage = chat.conversation_limits();
+    assert_eq!(usage.next_expiry.map(|dt| dt.timestamp()), Some(next));
+    assert_eq!(usage.resets, Some(3));
+    let request = chat.start_rate_limit_reset_startup_check();
+    chat.finish_rate_limit_reset_hint_refresh(request, Vec::new(), Ok(reset_credits(2)));
+    assert!(chat.conversation_limits().next_expiry.is_none());
+}
+
+#[tokio::test]
 async fn usage_command_opens_menu_when_reset_is_available_snapshot() {
     let (mut chat, mut rx, _op_rx) = make_chatwidget_manual(/*model_override*/ None).await;
     set_chatgpt_auth(&mut chat);

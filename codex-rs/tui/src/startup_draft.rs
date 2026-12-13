@@ -573,7 +573,11 @@ impl StartupDraftPump {
             });
         tui.draw_with_resize_reflow(desired_height, screen_size, hud, |frame| {
             let mut area = frame.area();
-            area.width = area.width.min(width);
+            if owned && crate::conversation::enabled() {
+                area = crate::conversation::controls_area(area);
+            } else {
+                area.width = area.width.min(width);
+            }
             renderable.render(area, frame.buffer);
             if let Some((x, y)) = renderable.cursor_pos(area) {
                 frame.set_cursor_style(renderable.cursor_style(area));

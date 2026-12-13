@@ -1684,6 +1684,67 @@ async fn live_center_show_more_navigation_search_and_loading() {
 }
 
 #[tokio::test]
+async fn conversation_chats_hover_tracks_both_lines_without_changing_selection() -> Result<()> {
+    use crate::app::chat_strip::Action;
+    use crate::app::test_support::enable_side_retention;
+    use crossterm::event::MouseButton;
+    use crossterm::event::MouseEventKind;
+
+    let mut app = make_test_app().await;
+    enable_side_retention(&mut app)?;
+    app.local_settings.tui.animations = false;
+    let size = Size::new(120, 22);
+    let mut tui = crate::tui::test_support::make_test_tui_with_size(size)?;
+    tui.set_owned_screen(true)?;
+    let parent = ThreadId::new();
+    attach_thread(&mut app, parent);
+    app.primary_thread_id = Some(parent);
+    crate::conversation::with_enabled(|| {
+        let view = app.agents_overview_view(
+            vec![
+                overview_thread(parent, None, "Current", ThreadStatus::Idle),
+                overview_thread(ThreadId::new(), None, "Sibling", ThreadStatus::Idle),
+            ],
+            Some(parent),
+        );
+        app.agents_overview.workspace.replace_view(view);
+        app.agents_overview.workspace.focus_center();
+        let selection = app.overview_selected_index();
+        app.render_owned_transcript(&mut tui, size)?;
+        let frame = buffer_text(tui.terminal.previous_buffer());
+        assert_eq!(tui.terminal.previous_buffer()[(2, 0)].symbol(), "‹");
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert_eq!(app.chat_strip_click(&tui, click), Some(Action::Chats));
+        let y = painted_row(&frame, "Sibling");
+        let row = app.hovered_workspace_row(Some((6, y + 1).into())).unwrap();
+        assert_eq!(row.y, y);
+        assert_eq!(row.height, 2);
+        let point = (row.right() - 1, y + 1);
+        let before = tui.terminal.previous_buffer()[point].style();
+        app.observe_pointer(
+            &mut tui,
+            &TuiEvent::Mouse(MouseEvent {
+                kind: MouseEventKind::Moved,
+                column: point.0,
+                row: point.1,
+                ..click
+            }),
+        );
+        app.render_owned_transcript(&mut tui, size)?;
+        let buffer = tui.terminal.previous_buffer();
+        assert_ne!(buffer[point].style(), before);
+        assert_eq!(buffer[point].bg, buffer[(point.0, y)].bg);
+        assert_eq!(app.overview_selected_index(), selection);
+        Ok(())
+    })
+}
+
+#[tokio::test]
 async fn workspace_navigation_preserves_the_draft_and_reading_position() -> Result<()> {
     use crate::app::owned_transcript::tests::attach_thread;
     use crate::app::owned_transcript::tests::buffer_text;

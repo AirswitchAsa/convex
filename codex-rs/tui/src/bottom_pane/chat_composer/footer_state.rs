@@ -10,7 +10,7 @@
 //! Warning notices use the passive hint row, including while typing, and yield to input controls.
 //! Only the two base composer modes opt into fresh-thread decoration; queries and help do not.
 //! Shortcut help occupies the space above the composer and keeps its close hint on the final row.
-//! Passive transcript hints retain the shortcuts entry when it fits beside the complete hint.
+//! Outside conversation mode, passive hints include a shortcuts entry when space permits.
 
 use std::time::Instant;
 
@@ -47,6 +47,7 @@ use std::time::Duration;
 pub(super) struct ComposerLayout {
     pub(super) status: Rect,
     pub(super) composer: Rect,
+    pub(super) session: Option<Rect>,
     pub(super) remote_images: Rect,
     pub(super) thumbnails: Rect,
     pub(super) textarea: Rect,
@@ -74,6 +75,7 @@ pub(crate) enum CommandPopupPlacement {
 /// A borrowed presentation shared by measurement, painting, and cursor placement.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct ComposerRenderOptions<'a> {
+    pub(crate) session_info: Option<crate::conversation::SessionInfo<'a>>,
     /// Fullscreen limits the composer independently of activity and modal views.
     pub(crate) max_height: Option<u16>,
     pub(crate) image_previews: Option<&'a crate::transcript_image::composer::ComposerImages>,
@@ -81,6 +83,7 @@ pub(crate) struct ComposerRenderOptions<'a> {
         Option<&'a std::cell::RefCell<crate::rendered_selection::RenderedSelection>>,
     /// Reserve a shared hint row independently of whether it currently contains a notice.
     pub(crate) composer_gap: Option<&'a crate::bottom_pane::ComposerGap>,
+    pub(crate) activity_label: Option<&'static str>,
     pub(crate) stream_interrupt_key: Option<ShortcutHint>,
     pub(crate) working_tip: Option<&'a crate::turn_tip::TurnTip>,
     pub(crate) warning_count: usize,
@@ -121,7 +124,8 @@ impl super::ChatComposer {
                 queue: self.footer.queue_key,
                 insert_newline: self.footer.insert_newline_key,
                 external_editor: self.footer.external_editor_key,
-                edit_previous: Some(key_hint::plain(KeyCode::Esc).into()),
+                edit_previous: (!crate::conversation::enabled())
+                    .then_some(key_hint::plain(KeyCode::Esc).into()),
                 show_transcript: self.footer.show_transcript_key,
                 find_transcript: self.footer.find_transcript_key,
                 focus_activity: self.footer.focus_activity_key,
@@ -321,7 +325,8 @@ impl super::ChatComposer {
         }
         if let Some(hints) = self.passive_hints(options) {
             return hints
-                .desired_rows(super::passive_hints::hint_area(Rect::new(0, 0, width, 1)).width);
+                .desired_rows(super::passive_hints::hint_area(Rect::new(0, 0, width, 1)).width)
+                .max(u16::from(options.session_info.is_some()));
         }
         options.footer.map_or_else(
             || {
@@ -352,7 +357,8 @@ impl super::ChatComposer {
         {
             *line = flash.line.clone();
         }
-        if !footer.is_interactive
+        if !crate::conversation::enabled()
+            && !footer.is_interactive
             && !self.footer.flash_visible()
             && self.footer_mode() == FooterMode::ComposerEmpty
             && !self.is_in_paste_burst()

@@ -14,6 +14,19 @@ const RATE_LIMIT_RESET_VIEW_ID: &str = "rate-limit-reset";
 const RATE_LIMIT_RESET_CONFIRMATION_VIEW_ID: &str = "rate-limit-reset-confirmation";
 
 impl ChatWidget {
+    fn update_reset_credits(&mut self, summary: &RateLimitResetCreditsSummary) {
+        self.available_rate_limit_reset_credits = Some(summary.available_count);
+        self.next_reset_credit_expiry = summary
+            .credits
+            .iter()
+            .flatten()
+            .filter(|credit| {
+                credit.status == codex_app_server_protocol::RateLimitResetCreditStatus::Available
+            })
+            .filter_map(|credit| credit.expires_at)
+            .min();
+    }
+
     pub(super) fn open_usage_menu(&mut self) {
         self.clear_pending_rate_limit_reset_hint();
         let should_refresh_reset_availability = self.available_rate_limit_reset_credits == Some(0);
@@ -84,7 +97,7 @@ impl ChatWidget {
             self.on_rate_limit_snapshot(Some(snapshot));
         }
         if let Ok(response) = result {
-            self.available_rate_limit_reset_credits = Some(response.available_count);
+            self.update_reset_credits(&response);
         }
         let params = self.usage_menu_params();
         if self
@@ -142,7 +155,7 @@ impl ChatWidget {
                         "You don't have any usage limit resets available.",
                     )
                 };
-                self.available_rate_limit_reset_credits = Some(available_count);
+                self.update_reset_credits(&response);
                 params
             }
             Err(_) => {
@@ -446,7 +459,7 @@ impl ChatWidget {
         let message = match result {
             Ok(response) => {
                 let available_count = response.available_count;
-                self.available_rate_limit_reset_credits = Some(available_count);
+                self.update_reset_credits(&response);
                 format!(
                     "Usage reset. You have {available_count} {} left.",
                     reset_label(available_count)
@@ -507,7 +520,7 @@ impl ChatWidget {
         }
         if let Ok(response) = result {
             let available_count = response.available_count;
-            self.available_rate_limit_reset_credits = Some(available_count);
+            self.update_reset_credits(&response);
             self.set_rate_limit_reset_available_hint(available_count);
         }
         true
@@ -519,6 +532,7 @@ impl ChatWidget {
         self.rate_limit_reset_picker_request_id = None;
         self.pending_usage_menu_rate_limit_request_id = None;
         self.available_rate_limit_reset_credits = None;
+        self.next_reset_credit_expiry = None;
         self.rate_limit_snapshots_by_limit_id.clear();
         self.clear_pending_rate_limit_reset_hint();
         self.bottom_pane.dismiss_view_by_id(USAGE_MENU_VIEW_ID);

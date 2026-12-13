@@ -944,6 +944,62 @@ fn ps_output_chunk_leading_whitespace_snapshot() {
 }
 
 #[test]
+fn conversation_notices_align_with_prose_and_hang_under_the_first_word() {
+    let error = new_error_event("Failed to paste image:\nNo image on clipboard".into());
+    let info = new_info_event("Session saved.".into(), Some("Click to open.".into()));
+    let warning = new_visible_warning_event("Usage limit is close.".into());
+    let interrupted = InterruptionNotice(None);
+    let ordinary = PlainHistoryCell::new(vec!["Permissions granted for this session".into()]);
+    let before = error.raw_lines();
+    let native = error.display_lines(80);
+    crate::conversation::with_enabled(|| {
+        let render = |cell: &dyn HistoryCell, width| {
+            let lines = fullscreen_session_lines(cell, width, false, HistoryRenderMode::Rich);
+            let layout = crate::transcript_view::TextLayout::new(lines, width);
+            let area = Rect::new(0, 0, width, layout.row_count() as u16);
+            let mut buffer = Buffer::empty(area);
+            layout.render(area, &mut buffer, 0);
+            buffer
+                .content
+                .chunks_exact(usize::from(width))
+                .map(|row| {
+                    row.iter()
+                        .map(|cell| cell.symbol())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_owned()
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            render(&error, 80),
+            ["  ■ Failed to paste image:", "    No image on clipboard"]
+        );
+        for (cell, prefix) in [
+            (&error as &dyn HistoryCell, "  ■ Failed"),
+            (&info, "  • Session"),
+            (&warning, "  ⚠ Usage"),
+            (&interrupted, "  ■ Conversation"),
+        ] {
+            let rows = render(cell, 18);
+            assert!(rows.len() > 1 && rows[0].starts_with(prefix), "{rows:?}");
+            assert!(
+                rows[1..].iter().all(|row| row.starts_with("    ")),
+                "{rows:?}"
+            );
+        }
+        assert!(
+            render(&ordinary, 18)
+                .iter()
+                .all(|row| row.starts_with("  "))
+        );
+        assert!(render(&new_warning_event("Hidden".into()), 18).is_empty());
+        assert_eq!(error.raw_lines(), before);
+    });
+    assert_eq!(error.display_lines(80), native);
+}
+
+#[test]
 fn error_event_oversized_input_snapshot() {
     let cell = new_error_event(
         "Message exceeds the maximum length of 1048576 characters (1048577 provided).".to_string(),

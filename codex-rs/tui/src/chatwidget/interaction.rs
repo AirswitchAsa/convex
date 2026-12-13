@@ -60,7 +60,69 @@ impl ChatWidget {
         self.bottom_pane.set_composer_cursor(cursor);
     }
 
+    pub(crate) fn conversation_button_at(&self, point: ratatui::layout::Position) -> Option<Rect> {
+        self.bottom_pane.conversation_button_at(point)
+    }
+
+    pub(crate) fn click_conversation_picker(
+        &mut self,
+        event: crossterm::event::MouseEvent,
+    ) -> bool {
+        use super::model_popups::ALL_MODELS_SELECTION_VIEW_ID;
+        use super::model_popups::MODEL_OPTIONS_VIEW_ID;
+        use super::model_popups::MODEL_SELECTION_VIEW_ID;
+        use crossterm::event::MouseButton;
+        use crossterm::event::MouseEventKind;
+        if event.kind == MouseEventKind::Moved
+            && event.modifiers.is_empty()
+            && self.bottom_pane.active_view_id() == Some(crate::conversation::THEME_PICKER)
+        {
+            return self
+                .bottom_pane
+                .picker_row_at((event.column, event.row).into(), false);
+        }
+        if event.kind != MouseEventKind::Down(MouseButton::Left)
+            || !event.modifiers.is_empty()
+            || !matches!(
+                self.bottom_pane.active_view_id(),
+                Some(
+                    crate::conversation::THEME_PICKER
+                        | MODEL_SELECTION_VIEW_ID
+                        | ALL_MODELS_SELECTION_VIEW_ID
+                        | MODEL_OPTIONS_VIEW_ID
+                )
+            )
+            || !self
+                .bottom_pane
+                .picker_row_at((event.column, event.row).into(), true)
+        {
+            return false;
+        }
+        if self.bottom_pane.no_modal_or_popup_active() {
+            self.on_modal_or_popup_closed();
+        }
+        true
+    }
+
     pub(crate) fn handle_composer_mouse(&mut self, event: crossterm::event::MouseEvent) -> bool {
+        if crate::conversation::enabled()
+            && self.bottom_pane.no_modal_or_popup_active()
+            && self.bottom_pane.clicked_model(event)
+        {
+            self.dispatch_command(SlashCommand::Model);
+            return true;
+        }
+        if crate::conversation::enabled()
+            && self.bottom_pane.no_modal_or_popup_active()
+            && let Some(result) = self.bottom_pane.click_send(event)
+        {
+            if !matches!(result, InputResult::None) {
+                crate::startup_recovery::submitted(&result);
+                self.sync_backend_banner_view();
+                self.handle_composer_input_result(result, false);
+            }
+            return true;
+        }
         self.bottom_pane.handle_composer_mouse(event)
     }
 
@@ -78,6 +140,10 @@ impl ChatWidget {
 
     pub(crate) fn prepare_composer_mouse(&mut self, event: crossterm::event::MouseEvent) -> bool {
         self.bottom_pane.prepare_composer_mouse(event)
+    }
+
+    pub(crate) fn pane_arrow_available(&self, arrow: KeyCode) -> bool {
+        !self.blocks_direct_input && self.bottom_pane.pane_arrow_available(arrow)
     }
 
     pub(crate) fn agents_navigation_key_available(&self) -> bool {

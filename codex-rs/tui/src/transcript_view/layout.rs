@@ -111,6 +111,12 @@ fn cell_content_layout(
     {
         return layout;
     }
+    if crate::conversation::enabled()
+        && !presentation.detailed
+        && is_rich_user_prompt(cell.as_ref(), mode)
+    {
+        return TextLayout::prompt(cell.as_ref(), width, presentation.bidi_layout);
+    }
     if presentation.disclosure {
         activity_layout(
             ActivityTranscriptLines {
@@ -373,7 +379,8 @@ impl TranscriptView {
             .keymap
             .primary_hint(KeymapContext::Global, "open_transcript");
         let dot_cell_size = self.cache.cell_size();
-        let shares_prompt_background = is_rich_user_prompt(cell.as_ref(), mode)
+        let shares_prompt_background = !crate::conversation::enabled()
+            && is_rich_user_prompt(cell.as_ref(), mode)
             && (0..index)
                 .rev()
                 .find(|&previous_index| {
@@ -526,18 +533,23 @@ impl LayoutCache {
                 // Refit the widest useful tool preview across viewport changes.
                 columns: u16::MAX,
                 kind,
-                protocol,
+                protocol: Some(protocol),
                 cell_size: self.cell_size(),
             };
             layout.image = self.images.fitted(&request, width - 2);
             layout.tool_image = Some(Box::new(request));
             layout.image_left_aligned = kind == PreviewKind::Generated;
         }
-        if let Some(protocol) = presentation.image_protocol
-            && cell.as_any().is::<crate::history_cell::AgentMarkdownCell>()
-        {
+        if cell.as_any().is::<crate::history_cell::AgentMarkdownCell>() {
             let size = self.cell_size();
-            images::attach(&mut layout, cell, protocol, size, &mut self.images);
+            let protocol = presentation.image_protocol.filter(|p| {
+                *p != crate::pets::ImageProtocol::Sixel
+                    || size.is_some()
+                    || !crate::conversation::enabled()
+            });
+            if protocol.is_some() || crate::conversation::colors().is_some() {
+                images::attach(&mut layout, cell, protocol, size, &mut self.images);
+            }
         }
         let layout = if presentation.separated {
             layout.with_leading_separator()

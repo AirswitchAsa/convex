@@ -1281,6 +1281,9 @@ impl App {
     }
 
     pub(super) fn restore_runtime_theme_from_config(&self) {
+        if crate::conversation::apply_syntax() {
+            return;
+        }
         if let Some(name) = self.local_settings.tui.theme.as_deref()
             && let Some(theme) = crate::render::highlight::resolve_theme_by_name(
                 name,

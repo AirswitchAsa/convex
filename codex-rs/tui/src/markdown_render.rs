@@ -38,8 +38,8 @@
 //! body rows, or even 3-char-wide columns cannot fit, body rows render as
 //! key/value records.
 //!
-//! Markdown prose uses foregrounds from the active syntax theme's markup scopes,
-//! retaining its usual modifiers and falling back when a scope has no foreground.
+//! Markdown prose uses the active syntax theme's markup scopes. Conversations applies
+//! its own emphasis, inline code and link colors on terminals with a full palette.
 //! Inline code and local file paths share the active syntax theme's raw-markup foreground.
 
 use crate::line_truncation::span_width;
@@ -177,7 +177,16 @@ struct MarkdownStyles {
 
 impl Default for MarkdownStyles {
     fn default() -> Self {
-        with_syntax_theme(Self::for_theme)
+        let mut styles = with_syntax_theme(Self::for_theme);
+        if crate::conversation::colors().is_some() {
+            styles.strong = Style::new().bold();
+            styles.code = Style::new().fg(crate::conversation::inline_code());
+            styles.ordered_list_marker = Style::new().fg(accent_color());
+            styles.unordered_list_marker = styles.ordered_list_marker;
+            styles.link = Style::new().fg(accent_color()).underlined();
+            styles.blockquote = Style::new().fg(crate::conversation::muted()).italic();
+        }
+        styles
     }
 }
 
@@ -549,6 +558,7 @@ struct Writer<'a, 'policy> {
     blocks: crate::markdown_copy::block::Stack,
     copy_line: crate::markdown_copy::CopyLine,
     image_depth: usize,
+    image_web_link: bool,
     image: Option<MarkdownImage>,
     quote_sources: Vec<std::sync::Arc<str>>,
     code_sources: Vec<crate::markdown_copy::SourceBlock>,
@@ -600,6 +610,7 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             blocks: Default::default(),
             copy_line: Default::default(),
             image_depth: 0,
+            image_web_link: false,
             image: None,
             quote_sources: Vec::new(),
             code_sources: Vec::new(),
@@ -829,6 +840,13 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             Tag::Image { dest_url, .. } => {
                 self.image_depth += 1;
                 if self.image_depth == 1
+                    && self.link.is_none()
+                    && crate::conversation::enabled()
+                    && crate::terminal_hyperlinks::web_destination(&dest_url).is_some()
+                {
+                    self.push_link(dest_url.to_string(), range.start);
+                    self.image_web_link = true;
+                } else if self.image_depth == 1
                     && !self.in_table_cell()
                     && self.link.is_none()
                     && let Some(path) =
@@ -899,6 +917,9 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             TagEnd::Link => self.pop_link(),
             TagEnd::Image => {
                 self.image_depth -= 1;
+                if self.image_depth == 0 && std::mem::take(&mut self.image_web_link) {
+                    self.pop_link();
+                }
                 if self.image_depth == 0
                     && let Some(mut image) = self.image.take()
                 {
@@ -952,9 +973,20 @@ impl<'a, 'policy> Writer<'a, 'policy> {
             HeadingLevel::H6 => self.styles.h6,
         };
         let content = format!("{} ", "#".repeat(level as usize));
-        let heading = content.len();
-        self.push_line(Line::from(vec![Span::styled(content, heading_style)]));
-        self.copy_line.heading = heading;
+        if crate::conversation::enabled() {
+            self.push_line(Line::default());
+            self.copy_line.prefix.push_str(&content);
+            self.copy_line.item_prefix.push_str(&content);
+        } else {
+            let heading = content.len();
+            self.push_line(Line::from(vec![Span::styled(content, heading_style)]));
+            self.copy_line.heading = heading;
+        }
+        let heading_style = if crate::conversation::enabled() {
+            heading_style.fg(crate::conversation::accent()).bold()
+        } else {
+            heading_style
+        };
         self.push_inline_style(heading_style);
         self.needs_newline = false;
     }
@@ -2631,7 +2663,19 @@ impl<'a, 'policy> Writer<'a, 'policy> {
 
     fn flush_current_line(&mut self) {
         if let Some(mut line) = self.current_line_content.take() {
-            let style = self.current_line_style;
+            let mut style = self.current_line_style;
+            if self.current_line_in_code_block && crate::conversation::colors().is_some() {
+                let surface = crate::conversation::code_background();
+                style = style.bg(surface);
+                for span in &mut line.line.spans {
+                    if let Some(fg) = span.style.fg {
+                        span.style.fg = Some(crate::style::readable_color_on(
+                            fg,
+                            span.style.bg.or(Some(surface)),
+                        ));
+                    }
+                }
+            }
             let mut source = crate::terminal_hyperlinks::LogicalLineSource::from_line(&line.line);
             if let Some(image) = &mut self.image {
                 image.label.end = source.text.len();
@@ -3484,6 +3528,31 @@ mod tests {
             /*has_table_pipe_syntax*/ true,
         );
         assert!(!W::is_spillover_row(&row, Some(&next)));
+    }
+
+    #[test]
+    fn conversation_remote_images_keep_a_clickable_destination_and_respect_outer_links() {
+        crate::conversation::with_enabled(|| {
+            for (input, url) in [
+                (
+                    "![](https://example.com/image.jpg)",
+                    "https://example.com/image.jpg",
+                ),
+                (
+                    "![plot](https://example.com/plot.png)",
+                    "https://example.com/plot.png",
+                ),
+                (
+                    "[![plot](https://example.com/plot.png)](https://example.com/details)",
+                    "https://example.com/details",
+                ),
+            ] {
+                let lines = render_markdown_lines_with_width_and_cwd(input, Some(80), None);
+                let mut links = lines.iter().flat_map(|line| &line.hyperlinks).peekable();
+                assert!(links.peek().is_some(), "{input}");
+                assert!(links.all(|link| link.destination == url));
+            }
+        });
     }
 
     #[test]

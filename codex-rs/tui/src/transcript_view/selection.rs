@@ -747,6 +747,10 @@ impl TranscriptView {
         use crate::clipboard_copy::CopyStatus;
 
         let text = match action {
+            ViewAction::CopyBlock(text) => {
+                let result = tui.copy_transcript_selection(text, CopyFormat::Markdown);
+                return Some((text.chars().count(), result));
+            }
             ViewAction::Copy(text)
             | ViewAction::CopyOnSelect(text)
             | ViewAction::PrimarySelection(text)

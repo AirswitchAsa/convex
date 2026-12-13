@@ -61,6 +61,15 @@ impl AgentsOverviewView {
         })
     }
 
+    pub(in crate::app) fn chats_hide_button(&self, area: Rect) -> Option<Rect> {
+        (crate::conversation::enabled()
+            && self.hosted_in_dock
+            && self.can_return_to_chat
+            && area.width >= 8
+            && area.height >= 6)
+            .then(|| Rect::new(area.x + 1, area.y, 3, 1))
+    }
+
     fn center_layout(&self, area: Rect) -> CenterLayout {
         let state = self.state();
         let footer_height = u16::from(area.height >= 2);
@@ -162,6 +171,13 @@ impl Renderable for AgentsOverviewView {
             self.layout_center_help(layout.body, top)
                 .render(layout.body, buf);
         }
+        let mut heading = inset(layout.header);
+        let chats = self.chats_hide_button(area);
+        if let Some(button) = chats {
+            let start = button.right() + 1;
+            heading.width = heading.right().saturating_sub(start);
+            heading.x = start;
+        }
         let mut state = self.state();
         state.row_hits.clear();
         let header_active = self.hint_focus.is_active() && !help;
@@ -183,23 +199,27 @@ impl Renderable for AgentsOverviewView {
         let key = hint
             .map(|hint| format!("  {}", hint.display_label()))
             .unwrap_or_default();
-        let width = usize::from(inset(layout.header).width);
+        let width = usize::from(heading.width);
         // Reserve the longest group and the configured hint even when parked. Cycling
         // groups or moving focus should keep the title in place.
         let label = |key_width| {
-            [
-                ("Agent command center", "  Group: "),
-                ("Command Center", "  by "),
-                ("Command Center", "  "),
-                ("Group:", " "),
-            ]
-            .into_iter()
-            .find(|(title, prefix)| {
+            let labels: &[(&str, &str)] = if chats.is_some() {
+                &[("Chats", "  by "), ("Chats", "  ")]
+            } else {
+                &[
+                    ("Agent command center", "  Group: "),
+                    ("Command Center", "  by "),
+                    ("Command Center", "  "),
+                    ("Group:", " "),
+                ]
+            };
+            labels.iter().copied().find(|(title, prefix)| {
                 title.width() + prefix.width() + DIRECTORY.width() + key_width <= width
             })
         };
         let (title, mut group_label) = match label(key.width()).or_else(|| label(0)) {
             Some((title, prefix)) => (title, format!("{prefix}{grouping}")),
+            None if chats.is_some() => ("Chats", String::new()),
             None => (grouping, String::new()),
         };
         if header_active
@@ -209,11 +229,7 @@ impl Renderable for AgentsOverviewView {
         {
             group_label.push_str(&key);
         }
-        line(
-            vec![title.bold(), group_label.dim()],
-            inset(layout.header),
-            buf,
-        );
+        line(vec![title.bold(), group_label.dim()], heading, buf);
         let labels = TASK_FILTERS
             .iter()
             .map(|(label, group)| {

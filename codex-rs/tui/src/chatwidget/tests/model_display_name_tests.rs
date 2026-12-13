@@ -4,6 +4,46 @@ use super::*;
 use pretty_assertions::assert_eq;
 
 #[tokio::test]
+async fn conversation_model_button_tracks_picker_effort_and_catalog_default() {
+    let slug = "gpt-6.3-astra";
+    let (mut chat, _events, _ops) = make_chatwidget_manual(Some(slug)).await;
+    let mut preset = get_available_model(&chat, "gpt-5.5");
+    preset.model = slug.to_string();
+    preset.display_name = "GPT-6.3-Astra".to_string();
+    preset.default_reasoning_effort = ReasoningEffortConfig::Low;
+    set_test_model_catalog(&mut chat, vec![preset]);
+    chat.show_welcome_banner = false;
+    let footer = |chat: &ChatWidget| {
+        crate::conversation::with_enabled(|| {
+            let pane = chat.bottom_pane_renderable(crate::bottom_pane::ComposerRenderOptions {
+                command_popup_placement: crate::bottom_pane::CommandPopupPlacement::Overlay,
+                ..Default::default()
+            });
+            let area = ratatui::layout::Rect::new(0, 0, 92, pane.desired_height(92));
+            let mut buffer = ratatui::buffer::Buffer::empty(area);
+            pane.render(area, &mut buffer);
+            buffer
+                .content
+                .iter()
+                .map(ratatui::buffer::Cell::symbol)
+                .collect::<String>()
+        })
+    };
+    chat.set_reasoning_effort(None);
+    assert!(footer(&chat).contains(" 6.3-Astra (low) "));
+    chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
+    assert!(footer(&chat).contains(" 6.3-Astra (high) "));
+    assert_eq!(chat.current_model(), slug);
+    chat.set_model("local-model");
+    chat.set_reasoning_effort(None);
+    assert!(footer(&chat).contains(" local-model "));
+    assert_eq!(
+        chat.conversation_info(chat.conversation_limits()).effort,
+        None
+    );
+}
+
+#[tokio::test]
 async fn custom_model_display_name_in_pickers_preserves_selection_slug() {
     let slug = "us.openai.gpt-5.6-luna";
     let (mut chat, mut events, _ops) = make_chatwidget_manual(Some(slug)).await;

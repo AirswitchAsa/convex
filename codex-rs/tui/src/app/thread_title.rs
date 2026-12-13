@@ -369,7 +369,7 @@ fn thread_title_instructions() -> String {
 }
 
 /// Desktop shows a single line from the first message until a generated title is available.
-fn fallback_thread_title(message: &str) -> Option<String> {
+pub(super) fn fallback_thread_title(message: &str) -> Option<String> {
     const MAX_CHARS: usize = 60;
     const INPUT_CHAR_LIMIT: usize = 2_000;
     let excerpt: String = message.trim().chars().take(INPUT_CHAR_LIMIT).collect();

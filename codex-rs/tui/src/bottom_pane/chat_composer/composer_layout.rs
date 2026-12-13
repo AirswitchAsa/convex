@@ -154,6 +154,16 @@ impl ChatComposer {
         footer_rect.y = footer_rect.y.saturating_add(status.height);
         // Keep the draft visible when clipped.
         let voice_rows = voice_rows * u16::from(composer_rect.height >= voice_rows + 3);
+        let session = (options.session_info.is_some() && composer_rect.height >= 4 + voice_rows)
+            .then(|| {
+                composer_rect.height -= 1;
+                Rect::new(
+                    composer_rect.x,
+                    composer_rect.bottom(),
+                    composer_rect.width,
+                    1,
+                )
+            });
         let mut textarea_rect = composer_rect.inset(Insets::tlbr(
             /*top*/ 1 + voice_rows,
             LIVE_PREFIX_COLS,
@@ -192,6 +202,10 @@ impl ChatComposer {
             thumbnails,
             status,
             composer: composer_rect,
+            session: session.map(|row| Rect {
+                width: composer_rect.width,
+                ..row
+            }),
             remote_images: remote_images_rect,
             textarea: textarea_rect,
             popup: popup_rect,
@@ -276,7 +290,7 @@ impl ChatComposer {
             self.draft.textarea.desired_height(inner_width),
             remote_images_height,
             remote_images_separator,
-            2,
+            2 + u16::from(options.session_info.is_some() && height >= 4),
             self.voice_strip.as_ref().map_or(/*default*/ 0, |strip| {
                 strip.desired_height(width).saturating_add(1)
             }),

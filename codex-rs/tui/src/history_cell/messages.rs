@@ -299,6 +299,8 @@ impl HistoryCell for UserHistoryCell {
             } else {
                 let marker = if self.is_spoken() {
                     "› ".red().bold()
+                } else if crate::conversation::enabled() {
+                    "  ".into()
                 } else {
                     "› ".bold().dim()
                 };
@@ -556,7 +558,7 @@ impl HistoryCell for AgentMessageCell {
         let mut wrapped = Vec::new();
         for (index, line) in self.lines.iter().enumerate() {
             let initial_indent = if index == 0 && self.is_first_line {
-                "• ".dim().into()
+                crate::conversation::reply_marker().into()
             } else {
                 "  ".into()
             };
@@ -756,7 +758,7 @@ impl AgentMarkdownCell {
             else {
                 return prefix_hyperlink_lines(
                     vec![HyperlinkLine::new(Line::default())],
-                    "• ".dim(),
+                    crate::conversation::reply_marker(),
                     "  ".into(),
                 );
             };
@@ -777,7 +779,7 @@ impl AgentMarkdownCell {
                 if self.spoken_artifacts {
                     super::spoken_artifacts::annotate_spoken_artifacts(&mut lines, &self.cwd);
                 }
-                prefix_hyperlink_lines(lines, "• ".dim(), "  ".into())
+                prefix_hyperlink_lines(lines, crate::conversation::reply_marker(), "  ".into())
             } else {
                 super::async_questions::render(
                     &self.markdown_source,
@@ -812,7 +814,12 @@ impl HistoryCell for AgentMarkdownCell {
     }
 
     fn retained_hyperlink_lines(&self, width: u16, _detailed: bool) -> Vec<HyperlinkLine> {
-        self.render_lines(width, crate::markdown_render::ListSpacing::Uniform)
+        let spacing = if crate::conversation::enabled() {
+            crate::markdown_render::ListSpacing::Compact
+        } else {
+            crate::markdown_render::ListSpacing::Uniform
+        };
+        self.render_lines(width, spacing)
     }
 
     fn transcript_hyperlink_lines(&self, width: u16) -> Vec<HyperlinkLine> {
@@ -871,7 +878,7 @@ impl HistoryCell for StreamingAgentTailCell {
         normalize_whitespace_only_hyperlink_lines(prefix_hyperlink_lines(
             self.lines.clone(),
             if self.is_first_line {
-                "• ".dim()
+                crate::conversation::reply_marker()
             } else {
                 "  ".into()
             },
