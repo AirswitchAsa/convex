@@ -48,6 +48,14 @@ impl SelectionUnit {
     }
 }
 
+pub(crate) fn pointer_range(start: usize, grapheme: &str, width: usize) -> Range<usize> {
+    if width > 1 && grapheme != "\t" && crate::conversation::enabled() {
+        start..start + grapheme.len()
+    } else {
+        start..start
+    }
+}
+
 pub(crate) fn click_count(
     last_click: &mut Option<(Instant, u16, u16, u8)>,
     column: u16,

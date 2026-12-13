@@ -23,7 +23,6 @@ use unicode_segmentation::UnicodeSegmentation;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
     Chats,
-    New,
     Sidecar,
     Settings,
 }
@@ -158,7 +157,6 @@ impl App {
             (" Chats ", 7)
         };
         button(Action::Chats, chats, area.x, left_width, show_chats);
-        button(Action::New, " + ", area.x + left_width + gap, 3, false);
         button(
             Action::Settings,
             " ● ",
@@ -226,10 +224,6 @@ impl App {
                 self.cancel_cloud_inventory_refresh(server).await;
             }
             Action::Chats => self.app_event_tx.send(AppEvent::OpenAgentsOverview),
-            Action::New => self.app_event_tx.send(AppEvent::NewAgentsOverviewSession {
-                backend_id: self.app_server_backend_id,
-                cwd: Some(self.header_view().chat_widget.session_cwd().to_path_buf()),
-            }),
             Action::Settings => {
                 self.focus_workspace_composer(tui);
                 self.chat_widget.open_convex_settings();
@@ -340,10 +334,11 @@ mod tests {
                 (64 - display_width(middle.trim())) / 2
             );
             assert!(!row.contains("Review"));
+            assert!(!row.contains('+'));
+            assert!(app.chat_strip_target(Position::new(11, 0)).is_none());
             assert!(app.chat_strip_target(Position::new(59, 0)).is_none());
             for (label, action) in [
                 ("Chats", Action::Chats),
-                ("+", Action::New),
                 ("Sidecar", Action::Sidecar),
                 ("●", Action::Settings),
             ] {
@@ -357,7 +352,7 @@ mod tests {
                 app.reconnect.offline = true;
                 let offline = match action {
                     Action::Chats | Action::Settings => Some(action),
-                    Action::New | Action::Sidecar => None,
+                    Action::Sidecar => None,
                 };
                 assert_eq!(app.chat_strip_click(&tui, click), offline);
                 app.reconnect.offline = false;
@@ -393,7 +388,8 @@ mod tests {
         let mut buf = Buffer::empty(area);
         app.paint_chat_strip(area, &mut buf);
         let row = buffer_text(&buf);
-        assert!(row.starts_with(" Chats  + "));
+        assert!(row.starts_with(" Chats "));
+        assert!(!row.contains('+'));
         assert!(row.contains("Rev…"));
         assert!(row.ends_with("Sidecar"));
         Ok(())

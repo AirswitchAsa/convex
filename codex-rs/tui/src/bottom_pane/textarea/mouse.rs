@@ -82,7 +82,11 @@ impl TextArea {
     }
 
     pub(crate) fn mouse_selection_range(&self) -> Option<Range<usize>> {
-        let origin = &self.mouse_selection.as_ref()?.origin;
+        let selection = self.mouse_selection.as_ref()?;
+        if selection.unit == SelectionUnit::Character && !selection.moved {
+            return None;
+        }
+        let origin = &selection.origin;
         let range = origin.start.min(self.cursor_pos)..origin.end.max(self.cursor_pos);
         (!range.is_empty()).then_some(range)
     }
@@ -114,11 +118,11 @@ impl TextArea {
         if !event.modifiers.is_empty() || !self.contains_mouse(event) {
             return None;
         }
-        let (_, position) = self.mouse_position(event, self.rendered_scroll.get());
-        Some(self.clamp_pos_to_nearest_boundary(position))
+        let (_, hit) = self.mouse_position(event, self.rendered_scroll.get());
+        Some(self.clamp_pos_to_nearest_boundary(hit.start))
     }
 
-    fn mouse_position(&self, event: MouseEvent, scroll: usize) -> (Range<usize>, usize) {
+    fn mouse_position(&self, event: MouseEvent, scroll: usize) -> (Range<usize>, Range<usize>) {
         let area = self.rendered_area.get();
         let lines = self.wrapped_lines(area.width);
         let row = scroll + usize::from(event.row.saturating_sub(area.y).min(area.height - 1));
@@ -132,8 +136,8 @@ impl TextArea {
         };
         let line = lines[row.min(lines.len() - 1)].clone();
         let col = usize::from(event.column.saturating_sub(area.x).min(area.width));
-        let pos = self.position_at_display_col_on_line(line.start, line.end - 1, col);
-        (line, pos)
+        let hit = self.range_at_display_col_on_line(line.start, line.end - 1, col);
+        (line, hit)
     }
 
     pub(crate) fn handle_mouse(&mut self, event: MouseEvent, state: TextAreaState) -> bool {
@@ -157,7 +161,8 @@ impl TextArea {
             self.end_mouse_drag();
             return true;
         }
-        let (line, pos) = self.mouse_position(event, state.scroll);
+        let (line, hit) = self.mouse_position(event, state.scroll);
+        let pos = hit.start;
         let down = matches!(event.kind, MouseEventKind::Down(MouseButton::Left));
         let mut selection = if down {
             if self.mouse_selection.is_none() {
@@ -181,8 +186,7 @@ impl TextArea {
         };
         let unit = selection.unit;
         let range = if unit == SelectionUnit::Character {
-            let pos = self.clamp_pos_to_nearest_boundary(pos);
-            pos..pos
+            self.clamp_pos_to_nearest_boundary(pos)..self.clamp_pos_to_nearest_boundary(hit.end)
         } else if unit == SelectionUnit::Word
             && let Some(element) = self.elements.iter().find(|e| e.range.contains(&pos))
         {
@@ -197,11 +201,12 @@ impl TextArea {
         if down {
             selection.origin = range.clone();
         }
-        self.cursor_pos = if range.start < selection.origin.start {
-            range.start
-        } else {
-            range.end
-        };
+        self.cursor_pos =
+            if (down && unit == SelectionUnit::Character) || range.start < selection.origin.start {
+                range.start
+            } else {
+                range.end
+            };
         selection.moved |= !down;
         selection.dragging = !matches!(event.kind, MouseEventKind::Up(MouseButton::Left));
         self.mouse_selection = Some(selection);

@@ -849,22 +849,35 @@ impl TextLayout {
 
     /// Resolve a cell coordinate to a grapheme boundary, clamping padding to the row's text.
     pub(super) fn position_at(&self, row: usize, column: u16) -> usize {
+        self.pointer_range(row, column).start
+    }
+
+    pub(super) fn pointer_range(&self, row: usize, column: u16) -> Range<usize> {
         if let Some(end) = images::label_end_at(self, row, column) {
-            return end;
+            return end..end;
         }
         let Some(row) = self.rows.get(row) else {
-            return self.text.len();
+            return self.text.len()..self.text.len();
         };
+        let column = usize::from(column);
+        if column < row.first_column {
+            return row.source.start..row.source.start;
+        }
         let mut current_column = row.first_column;
         for (offset, grapheme) in
             self.text[row.source.clone()].grapheme_indices(/*is_extended*/ true)
         {
-            current_column += row.tabs.grapheme_width(offset, grapheme);
-            if usize::from(column) < current_column {
-                return row.source.start + offset;
+            let width = row.tabs.grapheme_width(offset, grapheme);
+            current_column += width;
+            if column < current_column {
+                return crate::text_selection::pointer_range(
+                    row.source.start + offset,
+                    grapheme,
+                    width,
+                );
             }
         }
-        row.source.end
+        row.source.end..row.source.end
     }
 
     pub(super) fn visual_margin(&self, row: usize, column: u16) -> Option<Alignment> {

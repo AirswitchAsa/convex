@@ -184,6 +184,39 @@ mod tests {
     }
 
     #[test]
+    fn conversation_drag_includes_either_cell_of_a_wide_endpoint() {
+        crate::conversation::with_enabled(|| {
+            for (message, width) in [("AB中文", 32), ("AB仮名한글👩‍💻", 10)] {
+                let cells = reply(message);
+                let mut view = TranscriptView::default();
+                let buf = render(&mut view, &cells, width, 8);
+                let start = buf
+                    .area
+                    .positions()
+                    .find(|&p| buf[p].symbol() == "A")
+                    .unwrap();
+                let end = buf
+                    .area
+                    .positions()
+                    .find(|&p| matches!(buf[p].symbol(), "文" | "👩‍💻"))
+                    .unwrap();
+                if width == 10 {
+                    assert!(end.y > start.y);
+                }
+                for x in [end.x, end.x + 1] {
+                    for (from, to) in [(start, (x, end.y).into()), ((x, end.y).into(), start)] {
+                        view.handle_reply_mouse(mouse(Down(Left), from.x, from.y), &cells);
+                        view.handle_reply_mouse(mouse(Drag(Left), to.x, to.y), &cells);
+                        view.handle_reply_mouse(mouse(Up(Left), to.x, to.y), &cells);
+                        assert_eq!(view.selected_text(&cells).as_deref(), Some(message));
+                        view.end_selection(&cells);
+                    }
+                }
+            }
+        });
+    }
+
+    #[test]
     fn conversation_link_and_drag_take_priority_over_click_copy() {
         crate::conversation::with_enabled(|| {
             let cells = reply("[docs](https://example.com) and more text");
