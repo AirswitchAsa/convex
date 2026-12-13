@@ -809,8 +809,7 @@ impl ListSelectionView {
                         if enabled_row_number <= 9 {
                             format!("{prefix} {enabled_row_number}. ")
                         } else {
-                            let number_width = enabled_row_number.to_string().len();
-                            format!("{prefix} {}", " ".repeat(number_width + 2))
+                            format!("{prefix}    ")
                         }
                     };
                     let wrap_prefix_width = UnicodeWidthStr::width(wrap_prefix.as_str());
@@ -3084,6 +3083,22 @@ mod tests {
     }
 
     #[test]
+    fn conversation_theme_picker_aligns_names_and_modes() {
+        let home = tempfile::tempdir().unwrap();
+        let (tx, _rx) = unbounded_channel();
+        let params = crate::conversation::palette(home.path());
+        let view = new_view(params, AppEventSender::new(tx));
+        let rendered = render_lines_with_width(&view, 120);
+        let columns = |name: &str, kanji: &str, mode: &str| {
+            let row = rendered.lines().find(|line| line.contains(name)).unwrap();
+            [name, kanji, mode].map(|text| row[..row.find(text).unwrap()].chars().count())
+        };
+        let first = columns("Sora", "空", "Light");
+        assert_eq!(columns("Washi", "和", "Light"), first);
+        assert_eq!(columns("Yamabuki", "山", "Dark"), first);
+    }
+
+    #[test]
     fn automatic_shortcuts_stop_at_nine() {
         let (tx, _rx) = unbounded_channel();
         let mut view = new_view(
@@ -3101,7 +3116,7 @@ mod tests {
         );
         let rows = view.build_rows();
         assert_eq!(rows[8].name_prefix_spans[0].content, "› 9. ");
-        assert_eq!(rows[9].name_prefix_spans[0].content, "      ");
+        assert_eq!(rows[9].name_prefix_spans[0].content, "     ");
         view.handle_key_event(KeyEvent::from(KeyCode::Down));
         view.handle_key_event(KeyEvent::from(KeyCode::Enter));
         assert_eq!(view.take_last_selected_index(), Some(9));
