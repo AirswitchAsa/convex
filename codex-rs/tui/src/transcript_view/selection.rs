@@ -1058,14 +1058,15 @@ impl TranscriptView {
             .visible
             .get(row.min(self.visible.len().saturating_sub(/*rhs*/ 1)))?;
         let column = column.saturating_sub(self.area.x);
-        let hit = visible.layout.visual_hit(visible.row, column);
-        let offset = hit.as_ref().map_or_else(
-            || visible.layout.position_at(visible.row, column),
-            |bytes| bytes.start,
-        );
-        let range = match hit {
-            Some(bytes) if unit == SelectionUnit::Character => bytes,
-            _ => unit.range(visible.layout.text(), offset),
+        let hit = visible
+            .layout
+            .visual_hit(visible.row, column)
+            .unwrap_or_else(|| visible.layout.pointer_range(visible.row, column));
+        let offset = hit.start;
+        let range = if unit == SelectionUnit::Character {
+            hit
+        } else {
+            unit.range(visible.layout.text(), offset)
         };
         Some((
             Anchor {

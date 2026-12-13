@@ -695,24 +695,25 @@ impl TextArea {
         line_end: usize,
         target_col: usize,
     ) {
-        let pos = self.position_at_display_col_on_line(line_start, line_end, target_col);
-        self.cursor_pos = self.clamp_pos_to_nearest_boundary(pos);
+        let hit = self.range_at_display_col_on_line(line_start, line_end, target_col);
+        self.cursor_pos = self.clamp_pos_to_nearest_boundary(hit.start);
     }
 
-    fn position_at_display_col_on_line(
+    fn range_at_display_col_on_line(
         &self,
         line_start: usize,
         line_end: usize,
         target_col: usize,
-    ) -> usize {
+    ) -> Range<usize> {
         let mut width_so_far = 0usize;
         for (i, g) in self.text[line_start..line_end].grapheme_indices(true) {
-            width_so_far += display_width(g);
+            let width = display_width(g);
+            width_so_far += width;
             if width_so_far > target_col {
-                return line_start + i;
+                return crate::text_selection::pointer_range(line_start + i, g, width);
             }
         }
-        line_end
+        line_end..line_end
     }
 
     fn beginning_of_line(&self, pos: usize) -> usize {

@@ -155,6 +155,28 @@ fn mouse_click_maps_wrapping_unicode_tabs_and_empty_lines() {
 }
 
 #[test]
+fn conversation_wide_drag_selects_whole_characters_without_moving_single_clicks() {
+    crate::conversation::with_enabled(|| {
+        for (start, end) in [(0, 4), (0, 5), (5, 0), (4, 5)] {
+            let mut t = TextArea::new();
+            t.insert_str("AB中文!");
+            let mut state = TextAreaState::default();
+            let area = Rect::new(0, 0, 12, 1);
+            render(&t, area, &mut state);
+            mouse(&mut t, state, Down(Left), start, 0);
+            assert_eq!(t.mouse_selection_range(), None);
+            assert_eq!(t.cursor(), if start == 0 { 0 } else { "AB中".len() });
+            mouse(&mut t, state, Drag(Left), end, 0);
+            mouse(&mut t, state, Up(Left), end, 0);
+            let expected = if start == 4 { "文" } else { "AB中文" };
+            assert_eq!(&t.text()[t.mouse_selection_range().unwrap()], expected);
+            t.input(KeyCode::Backspace.into());
+            assert_eq!(t.text(), if start == 4 { "AB中!" } else { "!" });
+        }
+    });
+}
+
+#[test]
 fn mouse_drag_highlights_and_edits_wrapped_selection() {
     let area = Rect::new(
         /*x*/ 0, /*y*/ 1, /*width*/ 8, /*height*/ 1,
