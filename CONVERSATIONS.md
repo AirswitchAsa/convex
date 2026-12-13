@@ -52,7 +52,7 @@ Run `./convex --build` after edits and `./convex --test` for focused checks. Bot
 
 The launcher stages a versioned runtime under `codex-rs/target`. For read-only checkouts, set `CONVEX_TARGET_DIR` to a writable build directory unique to the revision. With a matching Apple Silicon Homebrew package it copies the Code Mode host, execution server, bundled search tool and voice resources. Otherwise Cargo builds the two helper binaries alongside the CLI. This fallback needs a system ripgrep and lacks the packaged voice resources.
 
-The fork starts at upstream `rust-v0.177.3`. Keep the app server, protocol, configuration schema and persisted thread data upstream-owned. In `codex-rs/tui/src`, the main change points are
+The fork is based on upstream `rust-v0.177.4`. Keep the app server, protocol, configuration schema and persisted thread data upstream-owned. In `codex-rs/tui/src`, the main change points are
 
 | Area | Module | Contract |
 |---|---|---|
