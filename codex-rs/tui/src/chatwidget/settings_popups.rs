@@ -6,6 +6,11 @@
 use super::*;
 
 impl ChatWidget {
+    pub(crate) fn open_convex_settings(&mut self) {
+        let settings = crate::conversation::palette(self.local_settings.codex_home.as_path());
+        self.show_selection_view(settings);
+    }
+
     pub(super) fn open_theme_picker(&mut self) {
         let codex_home = codex_utils_home_dir::find_codex_home().ok();
         let params = crate::theme_picker::build_theme_picker_params(

@@ -639,6 +639,7 @@ impl ChatWidget {
             SlashCommand::Statusline => {
                 self.open_status_line_setup();
             }
+            SlashCommand::Convex => self.open_convex_settings(),
             SlashCommand::Config => {
                 self.config_panel_reasoning_summary = None;
                 self.open_config_panel();
@@ -1465,6 +1466,7 @@ impl ChatWidget {
             | SlashCommand::Title
             | SlashCommand::Statusline
             | SlashCommand::Config
+            | SlashCommand::Convex
             | SlashCommand::Theme
             | SlashCommand::Tui
             | SlashCommand::Pets => QueueDrain::Stop,

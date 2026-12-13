@@ -40,6 +40,7 @@ pub enum SlashCommand {
     Init,
     Compact,
     Config,
+    Convex,
     Recap,
     Plan,
     Voice,
@@ -95,6 +96,7 @@ impl SlashCommand {
     /// User-visible description shown in the popup.
     pub fn description(self) -> &'static str {
         match self {
+            SlashCommand::Convex => "open Convex settings for theme and width",
             SlashCommand::Config => "configure Codex preferences",
             SlashCommand::Feedback => "send logs to maintainers or save a ZIP",
             SlashCommand::New => "start a new chat during a conversation",
@@ -210,6 +212,7 @@ impl SlashCommand {
         matches!(
             self,
             SlashCommand::Copy
+                | SlashCommand::Convex
                 | SlashCommand::Archive
                 | SlashCommand::Dot
                 | SlashCommand::Agents
@@ -238,7 +241,13 @@ impl SlashCommand {
     pub(crate) fn available_when_disconnected(self) -> bool {
         matches!(
             self,
-            Self::Warnings | Self::Config | Self::Rc | Self::Feedback | Self::Quit | Self::Exit
+            Self::Warnings
+                | Self::Convex
+                | Self::Config
+                | Self::Rc
+                | Self::Feedback
+                | Self::Quit
+                | Self::Exit
         )
     }
 
@@ -257,6 +266,7 @@ impl SlashCommand {
                 | SlashCommand::Status
                 | SlashCommand::Rc
                 | SlashCommand::Warnings
+                | SlashCommand::Convex
                 | SlashCommand::DebugConfig
                 | SlashCommand::Pwd
                 | SlashCommand::Rollout
@@ -290,7 +300,8 @@ impl SlashCommand {
             | SlashCommand::Logout
             | SlashCommand::MemoryDrop
             | SlashCommand::MemoryUpdate => false,
-            SlashCommand::Diff
+            SlashCommand::Convex
+            | SlashCommand::Diff
             | SlashCommand::Archive
             | SlashCommand::Resume
             | SlashCommand::Model
@@ -337,6 +348,7 @@ impl SlashCommand {
 
     fn is_visible(self) -> bool {
         match self {
+            SlashCommand::Convex => crate::conversation::enabled(),
             SlashCommand::Copy => !cfg!(target_os = "android"),
             SlashCommand::App => cfg!(any(target_os = "macos", target_os = "windows")),
             SlashCommand::Voice => true,

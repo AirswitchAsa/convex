@@ -25,7 +25,7 @@ pub(super) enum Action {
     Chats,
     New,
     Sidecar,
-    Accent,
+    Settings,
 }
 
 fn header_line(
@@ -146,7 +146,7 @@ impl App {
         let mut button = |action, label: &'static str, x, width, active| {
             let rect = Rect::new(x, area.y, width, 1);
             let mut style = button_style(active);
-            if action == Action::Accent {
+            if action == Action::Settings {
                 style = style.fg(crate::conversation::accent());
             }
             Line::styled(label, style).render(rect, buf);
@@ -160,7 +160,7 @@ impl App {
         button(Action::Chats, chats, area.x, left_width, show_chats);
         button(Action::New, " + ", area.x + left_width + gap, 3, false);
         button(
-            Action::Accent,
+            Action::Settings,
             " ● ",
             area.right() - if files { width + 3 + gap } else { 3 },
             3,
@@ -209,7 +209,8 @@ impl App {
             return None;
         }
         let (_, action) = self.chat_strip_target((mouse.column, mouse.row).into())?;
-        (!self.reconnect.offline || action == Action::Chats).then_some(action)
+        (!self.reconnect.offline || matches!(action, Action::Chats | Action::Settings))
+            .then_some(action)
     }
 
     pub(super) async fn activate_chat_strip(
@@ -229,11 +230,9 @@ impl App {
                 backend_id: self.app_server_backend_id,
                 cwd: Some(self.header_view().chat_widget.session_cwd().to_path_buf()),
             }),
-            Action::Accent => {
+            Action::Settings => {
                 self.focus_workspace_composer(tui);
-                let palette =
-                    crate::conversation::palette(self.local_settings.codex_home.as_path());
-                self.chat_widget.show_selection_view(palette);
+                self.chat_widget.open_convex_settings();
             }
             Action::Sidecar => {
                 self.focus_workspace_composer(tui);
@@ -346,7 +345,7 @@ mod tests {
                 ("Chats", Action::Chats),
                 ("+", Action::New),
                 ("Sidecar", Action::Sidecar),
-                ("●", Action::Accent),
+                ("●", Action::Settings),
             ] {
                 let click = MouseEvent {
                     kind: MouseEventKind::Down(MouseButton::Left),
@@ -355,6 +354,13 @@ mod tests {
                     modifiers: crossterm::event::KeyModifiers::NONE,
                 };
                 assert_eq!(app.chat_strip_click(&tui, click), Some(action));
+                app.reconnect.offline = true;
+                let offline = match action {
+                    Action::Chats | Action::Settings => Some(action),
+                    Action::New | Action::Sidecar => None,
+                };
+                assert_eq!(app.chat_strip_click(&tui, click), offline);
+                app.reconnect.offline = false;
             }
             app.local_settings.tui.max_conversation_width = Some(98);
             app.render_owned_transcript(&mut tui, size).unwrap();

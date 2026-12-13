@@ -118,7 +118,6 @@ pub(crate) fn hovered_button_style() -> Style {
 pub(crate) struct SessionInfo<'a> {
     pub model: &'a str,
     pub effort: Option<&'a str>,
-    pub context: Option<i64>,
     pub context_tokens: Option<(i64, i64)>,
     pub usage: Usage,
 }

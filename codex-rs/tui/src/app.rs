@@ -1044,7 +1044,10 @@ impl App {
         if let TuiEvent::Mouse(mouse) = &event
             && crate::conversation::enabled()
             && self.overlay.is_none()
-            && !self.reconnect.offline
+            && (!self.reconnect.offline
+                || self
+                    .chat_widget
+                    .active_view_is(crate::conversation::THEME_PICKER))
             && self.chat_widget.click_conversation_picker(*mouse)
         {
             return Ok(AppRunControl::Continue);
@@ -1393,6 +1396,21 @@ impl App {
                 self.control_voice(crate::app_event::VoiceControl::Mute)
                     .await;
             }
+            return Ok(AppRunControl::Continue);
+        }
+        if let TuiEvent::Key(key) = &event
+            && crate::conversation::enabled()
+            && key.kind == KeyEventKind::Press
+            && (crate::key_hint::ctrl(KeyCode::Char('.')).is_press(*key)
+                || crate::key_hint::plain(KeyCode::F(5)).is_press(*key))
+            && self.overlay.is_none()
+            && !self.chat_widget.fork_in_progress
+            && self.chat_widget.no_modal_or_popup_active()
+            && !self
+                .keymap
+                .has_single_binding(*key, self.key_chord_contexts(tui))
+        {
+            self.chat_widget.open_convex_settings();
             return Ok(AppRunControl::Continue);
         }
         if self.reconnect.offline

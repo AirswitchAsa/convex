@@ -30,9 +30,9 @@ async fn conversation_model_button_tracks_picker_effort_and_catalog_default() {
         })
     };
     chat.set_reasoning_effort(None);
-    assert!(footer(&chat).contains(" 6.3-Astra (low) "));
+    assert!(footer(&chat).contains(" GPT-6.3-Astra (low) "));
     chat.set_reasoning_effort(Some(ReasoningEffortConfig::High));
-    assert!(footer(&chat).contains(" 6.3-Astra (high) "));
+    assert!(footer(&chat).contains(" GPT-6.3-Astra (high) "));
     assert_eq!(chat.current_model(), slug);
     chat.set_model("local-model");
     chat.set_reasoning_effort(None);

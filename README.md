@@ -16,6 +16,6 @@ cd convex
 ./convex
 ```
 
-The first launch builds from source. Convex uses your existing Codex login, settings and history. Click the colored dot to preview themes and adjust the reading width.
+The first launch builds from source. Convex uses your existing Codex login, settings and history. Open settings with the colored dot, `Ctrl+.`, `F5`, or `/convex` to preview themes and adjust the reading width.
 
 [Profiles, controls and development](CONVERSATIONS.md) · [Upstream v0.177.3](https://github.com/openai/codex/tree/rust-v0.177.3) · [Apache 2.0](LICENSE)

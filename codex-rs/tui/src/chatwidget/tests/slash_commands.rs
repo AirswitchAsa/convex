@@ -4,6 +4,32 @@ use crate::bottom_pane::slash_commands::ServiceTierCommand;
 use pretty_assertions::assert_eq;
 use serial_test::serial;
 
+#[tokio::test]
+async fn conversation_settings_command_is_local_to_convex() {
+    let (mut chat, _events, mut ops) = make_chatwidget_manual(None).await;
+    let visible = || {
+        crate::slash_command::built_in_slash_commands()
+            .iter()
+            .any(|(name, _)| *name == "convex")
+    };
+    assert!(!visible());
+    crate::conversation::with_enabled(|| {
+        assert!(visible());
+        chat.bottom_pane
+            .set_composer_text("/convex".into(), vec![], vec![]);
+        chat.handle_key_event(KeyCode::Enter.into());
+        assert_eq!(
+            chat.bottom_pane.active_view_id(),
+            Some(crate::conversation::THEME_PICKER)
+        );
+        assert!(chat.active_view_accepts_input_when_disconnected());
+        chat.handle_key_event(KeyCode::Esc.into());
+        assert!(chat.bottom_pane.no_modal_or_popup_active());
+        assert!(chat.bottom_pane.composer_text().is_empty());
+        assert!(ops.try_recv().is_err());
+    });
+}
+
 fn force_pet_image_support(chat: &mut ChatWidget) {
     chat.set_pet_image_support_for_tests(crate::pets::PetImageSupport::Supported(
         crate::pets::ImageProtocol::Kitty,

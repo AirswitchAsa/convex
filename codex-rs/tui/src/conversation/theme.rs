@@ -246,7 +246,7 @@ impl Renderable for AppearanceHeader {
             Some(FULL) => "full".to_owned(),
             Some(width) => format!("{width} cols"),
         };
-        Line::from("Convex  /  Appearance".bold()).render(area, buf);
+        Line::from("Convex settings  /  Appearance".bold()).render(area, buf);
         if area.height > 1 {
             let mut line = Line::from(vec!["← → width  ".dim(), width.bold()]);
             if preferred_width().is_some() && area.width >= 28 {
@@ -495,6 +495,7 @@ pub(crate) fn palette(home: &Path) -> SelectionViewParams {
     SelectionViewParams {
         header: Box::new(AppearanceHeader),
         view_id: Some(THEME_PICKER),
+        allow_input_when_disconnected: true,
         side_content_min_width: 82,
         initial_selected_idx: Some(original),
         items,

@@ -1154,7 +1154,6 @@ impl ChatWidget {
         crate::conversation::SessionInfo {
             model: self.model_display_name_for(model),
             effort: effort.map(ReasoningEffortConfig::as_str),
-            context: self.status_line_context_used_percent(),
             context_tokens,
             usage,
         }

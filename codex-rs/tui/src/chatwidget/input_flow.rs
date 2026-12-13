@@ -105,6 +105,7 @@ impl ChatWidget {
                 | SlashCommand::Keymap
                 | SlashCommand::Memories
                 | SlashCommand::Config
+                | SlashCommand::Convex
                 | SlashCommand::Title
                 | SlashCommand::Status
                 | SlashCommand::Statusline

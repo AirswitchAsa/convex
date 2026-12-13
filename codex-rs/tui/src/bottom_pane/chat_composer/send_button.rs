@@ -25,21 +25,27 @@ pub(super) struct SendButton {
     pressed: Option<(Rect, u64)>,
 }
 
-fn compact_model(name: &str) -> String {
+fn model_label(name: &str) -> String {
     if let Some((prefix, rest)) = name.split_once('-')
         && prefix.eq_ignore_ascii_case("gpt")
         && rest.starts_with(|c: char| c.is_ascii_digit())
     {
-        return rest.replacen(' ', "-", 1);
+        return format!("GPT-{}", rest.replacen(' ', "-", 1));
     }
     name.to_owned()
 }
 
 fn usage_line(info: SessionInfo<'_>, width: usize) -> Line<'static> {
     let quiet = muted();
-    let percent = info
-        .context
-        .map_or_else(|| "—".to_string(), |p| format!("{p}%"));
+    let percent = info.context_tokens.map_or_else(
+        || "—".to_string(),
+        |(used, size)| {
+            let percent = (100.0 * used as f64 / size as f64)
+                .round()
+                .clamp(0.0, 100.0);
+            format!("{percent}%")
+        },
+    );
     let tokens = info.context_tokens.map(|(used, size)| {
         let compact = |n| crate::status::format_tokens_compact(n).replace('K', "k");
         format!("{}/{}", compact(used), compact(size))
@@ -128,7 +134,12 @@ fn usage_line(info: SessionInfo<'_>, width: usize) -> Line<'static> {
             return line;
         }
     }
-    Line::default()
+    let context = Line::from(vec!["c ".fg(quiet), percent.bold()]);
+    if line_width(&context) <= width {
+        context
+    } else {
+        Line::default()
+    }
 }
 
 impl ChatComposer {
@@ -162,16 +173,16 @@ impl ChatComposer {
         if let (Some(info), Some(row)) = (options.session_info, session) {
             let inset = if row.width >= 40 { 2 } else { 0 };
             let row = Rect::new(row.x + inset, row.y, row.width - inset, row.height);
-            let model = Line::from(compact_model(info.model));
+            let model = Line::from(model_label(info.model));
             let effort = info.effort.map(|s| format!(" ({s})")).unwrap_or_default();
             let effort_width = display_width(&effort);
             let reserved = (line_width(&model) + effort_width + 2).clamp(8, 26);
-            let budget = usize::from(row.width).saturating_sub(reserved + 1);
+            let budget = usize::from(row.width).saturating_sub(reserved);
             let usage = usage_line(info, budget);
             let used = line_width(&usage) as u16;
             usage.render(Rect { width: used, ..row }, buf);
-            let width = usize::from(row.width.saturating_sub(used + 2 + u16::from(used > 0)));
-            let (width, effort) = if width >= effort_width + line_width(&model).min(5) {
+            let width = usize::from(row.width.saturating_sub(used + 2));
+            let (width, effort) = if width >= effort_width + line_width(&model) {
                 (width - effort_width, effort.as_str())
             } else {
                 (width, "")

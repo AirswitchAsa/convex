@@ -27,7 +27,6 @@ fn render_options(count: usize) -> ComposerRenderOptions<'static> {
         session_info: crate::conversation::enabled().then_some(crate::conversation::SessionInfo {
             model: "GPT-6.1 Terra",
             effort: Some("low"),
-            context: Some(12),
             context_tokens: Some((120_000, 1_000_000)),
             usage: crate::conversation::Usage {
                 five_hour: Some(crate::conversation::UsageWindow {
@@ -105,7 +104,6 @@ fn conversation_stats_omit_unavailable_limits_and_credits() {
         let info = options.session_info.as_mut().unwrap();
         info.usage = Default::default();
         info.context_tokens = None;
-        info.context = None;
         let pending = text(&render_with_options(&composer, 120, options));
         assert!(pending.contains("context —"));
         assert!(!pending.contains("usage") && !pending.contains("reset"));
@@ -137,7 +135,7 @@ fn conversation_grid_colors_progress_without_a_background() {
             assert_ne!(partial, empty);
             assert_ne!(filled, empty);
             assert_eq!(cell("⣿").bg, cell("context").bg);
-            assert_eq!(cell("6.1-Terra").bg, cell("context").bg);
+            assert_eq!(cell("GPT-6.1-Terra").bg, cell("context").bg);
         })
     });
 }
@@ -158,7 +156,7 @@ fn conversation_composer_keeps_warnings_without_idle_hints() {
         assert!(row.starts_with("  context 120k/1M  usage "));
         assert!(row.contains("5h ⣿") && row.contains("week ⣿⣿"));
         assert!(row.contains("Dec21") && !row.contains('%') && !row.contains("reset"));
-        assert!(row.ends_with("6.1-Terra (low)"));
+        assert!(row.ends_with("GPT-6.1-Terra (low)"));
         assert!(composer.button_at((77, 3).into()).is_some());
         assert!(composer.button_at((77, 2).into()).is_none());
         assert!(composer.button_at((77, 0).into()).is_none());
@@ -167,9 +165,15 @@ fn conversation_composer_keeps_warnings_without_idle_hints() {
         let narrow = text(&render(&composer, 32, 0));
         assert!(narrow.contains("12%") && narrow.contains("34%"));
         assert!(!narrow.contains("↻"));
-        assert!(narrow.ends_with("6.1-Terra (low)\n"));
+        assert!(narrow.ends_with("GPT-6.1-Terra (low)\n"));
         assert!(composer.button_at((29, 3).into()).is_some());
         assert!(composer.button_at((77, 3).into()).is_none());
+        let mut options = render_options(0);
+        options.session_info.as_mut().unwrap().context_tokens = Some((71_858, 475_000));
+        let compact = text(&render_with_options(&composer, 28, options));
+        assert!(compact.contains("c 15%") && compact.contains("GPT-6.1-Terra (low)"));
+        let minimal = text(&render(&composer, 15, 0));
+        assert!(minimal.ends_with("GPT-6.1-Terra\n"));
         let warning = render(&composer, 80, 2);
         assert_eq!(warning.area, idle.area);
         assert!(
