@@ -6,6 +6,7 @@ use crate::terminal_hyperlinks::LineWrapPolicy;
 use crate::terminal_hyperlinks::LogicalLineSource;
 use crate::terminal_hyperlinks::remap_source_wrapped_line;
 use crate::wrapping::adaptive_wrap_line_to_width;
+use codex_utils_cli::sanitize_terminal_text;
 
 #[cfg_attr(not(test), allow(dead_code))]
 const RECAP_HEADING: &str = "Conversation recap";
@@ -29,9 +30,18 @@ pub(super) fn conversation_notice_lines(
         let style = crate::style::status_style(crate::style::StatusTone::Attention);
         Line::from(format!("⚠ {}", warning.diagnostic).set_style(style))
     } else if let Some(plain) = kind.downcast_ref::<PlainHistoryCell>() {
-        let [line] = plain.lines.as_slice() else {
-            return None;
-        };
+        let line = plain.lines.first()?;
+        if plain.lines.len() > 1 {
+            let first = LogicalLineSource::from_line(line);
+            if !["■ ", "• ", "✓ ", "⚠ "].iter().any(|marker| first.text.starts_with(marker)) {
+                return None;
+            }
+            return Some(prefix_hyperlink_lines(
+                plain.lines.iter().cloned().map(HyperlinkLine::new).collect(),
+                "  ".into(),
+                "    ".into(),
+            ));
+        }
         line.clone()
     } else if kind.is::<InterruptionNotice>() || kind.is::<ThreadRecapLoadingCell>() {
         cell.display_lines(width).into_iter().next()?
@@ -408,10 +418,11 @@ impl HistoryCell for InterruptionNotice {
 }
 
 pub(crate) fn new_error_event(message: String) -> PlainHistoryCell {
-    // Use a hair space (U+200A) to create a subtle, near-invisible separation
-    // before the text. VS16 is intentionally omitted to keep spacing tighter
-    // in terminals like Ghostty.
-    let lines: Vec<Line<'static>> = vec![vec![format!("■ {message}").red()].into()];
+    let message = sanitize_terminal_text(message.into());
+    let lines = prefix_lines(Text::from(message).lines, "■ ".into(), "".into())
+        .into_iter()
+        .map(Line::red)
+        .collect();
     PlainHistoryCell { lines }
 }
 

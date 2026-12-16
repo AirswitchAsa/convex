@@ -2142,7 +2142,7 @@ mod tests {
     }
 
     fn new_view(params: SelectionViewParams, tx: AppEventSender) -> ListSelectionView {
-        ListSelectionView::new(params, tx, crate::keymap::RuntimeKeymap::defaults().list)
+        ListSelectionView::new(params, tx, crate::keymap::RuntimeKeymap::default_list())
     }
 
     #[test]
@@ -2191,7 +2191,7 @@ mod tests {
     #[test]
     fn searchable_list_honors_configured_printable_accept_alternative() {
         let (tx, mut rx) = unbounded_channel();
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.accept = vec![
             crate::key_hint::plain(KeyCode::Char('z')),
             crate::key_hint::plain(KeyCode::Enter),
@@ -2364,7 +2364,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         let before_scroll = render_lines_with_width(&view, width);
@@ -2638,7 +2638,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
         view.set_search_query("beta".to_string());
 
@@ -2705,7 +2705,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         assert_eq!(view.active_tab_id(), Some("beta"));
@@ -2737,7 +2737,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
         view.set_search_query("plugin".to_string());
 
@@ -2761,7 +2761,7 @@ mod tests {
     fn configured_list_binding_takes_precedence_over_search_toggle_key() {
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.move_down = vec![crate::key_hint::plain(KeyCode::Tab)];
         let mut view = ListSelectionView::new(
             SelectionViewParams {
@@ -2809,7 +2809,7 @@ mod tests {
     fn configured_cancel_binding_takes_precedence_over_space_toggle() {
         let (tx_raw, mut rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.cancel = vec![crate::key_hint::plain(KeyCode::Char(' '))];
         let mut view = ListSelectionView::new(
             SelectionViewParams {
@@ -2862,7 +2862,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
         let (wrapped_tx_raw, _wrapped_rx) = unbounded_channel::<AppEvent>();
         let wrapped_tx = AppEventSender::new(wrapped_tx_raw);
@@ -2881,7 +2881,7 @@ mod tests {
                 ..Default::default()
             },
             wrapped_tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         let rendered = render_lines_with_width(&single_line_view, /*width*/ 36);
@@ -2937,7 +2937,7 @@ mod tests {
                 ..Default::default()
             },
             auto_tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
         let (widened_tx_raw, _widened_rx) = unbounded_channel::<AppEvent>();
         let widened_tx = AppEventSender::new(widened_tx_raw);
@@ -2950,7 +2950,7 @@ mod tests {
                 ..Default::default()
             },
             widened_tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         let auto_rendered = render_lines_with_width(&auto_view, /*width*/ 48);
@@ -3058,7 +3058,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         assert_eq!(view.selected_actual_idx(), Some(1));
@@ -3126,7 +3126,7 @@ mod tests {
     fn c0_ctrl_p_respects_unbound_list_move_up() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.move_up.clear();
         let mut view = ListSelectionView::new(
             SelectionViewParams {
@@ -3158,7 +3158,7 @@ mod tests {
     fn c0_ctrl_n_respects_unbound_list_move_down() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.move_down.clear();
         let mut view = ListSelectionView::new(
             SelectionViewParams {
@@ -3189,7 +3189,7 @@ mod tests {
     fn c0_ctrl_p_respects_remapped_list_move_down() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.move_up.clear();
         keymap.move_down = vec![crate::key_hint::ctrl(KeyCode::Char('p'))];
         let mut view = ListSelectionView::new(
@@ -3220,7 +3220,7 @@ mod tests {
     fn page_and_jump_navigation_use_list_keymap() {
         let (tx_raw, _rx) = unbounded_channel::<AppEvent>();
         let tx = AppEventSender::new(tx_raw);
-        let mut keymap = crate::keymap::RuntimeKeymap::defaults().list;
+        let mut keymap = crate::keymap::RuntimeKeymap::default_list();
         keymap.page_down = vec![crate::key_hint::ctrl(KeyCode::Char('d'))];
         keymap.page_up = vec![crate::key_hint::ctrl(KeyCode::Char('u'))];
         keymap.jump_bottom = vec![crate::key_hint::ctrl(KeyCode::Char('e'))];
@@ -3271,7 +3271,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         view.handle_key_event(KeyEvent::from(KeyCode::PageDown));
@@ -3548,7 +3548,7 @@ mod tests {
                 ..Default::default()
             },
             tx,
-            crate::keymap::RuntimeKeymap::defaults().list,
+            crate::keymap::RuntimeKeymap::default_list(),
         );
 
         let before_scroll = render_lines_with_width(&view, /*width*/ 96);

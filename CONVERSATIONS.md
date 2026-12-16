@@ -48,11 +48,11 @@ The first command builds locally, verifies the upstream runtime, tests the extra
 
 Install [rustup](https://rustup.rs/) and the [Codex build prerequisites](docs/install.md), then run `./convex` from the checkout. The first launch builds from source.
 
-Run `./convex --build` after edits and `./convex --test` for focused checks. Both commands use the Rust workspace lockfile. A fresh checkout needs the pinned Rust toolchain on PATH. The launcher also recognizes the workspace-local toolchain under `codex-rs/target/local`.
+Run `./convex --build` after edits and `./convex --test` for focused checks. Both commands use the Rust workspace lockfile. A fresh checkout needs the pinned Rust toolchain on PATH. The launcher also recognizes the workspace-local toolchain under `codex-rs/target/local`. Apple Silicon builds download the upstream-pinned V8 artifacts with GitHub CLI and verify them against the upstream manifest; refresh this pin in `scripts/convex-v8.sh` when the upstream V8 version changes.
 
 The launcher stages a versioned runtime under `codex-rs/target`. For read-only checkouts, set `CONVEX_TARGET_DIR` to a writable build directory unique to the revision. With a matching Apple Silicon Homebrew package it copies the Code Mode host, execution server, bundled search tool and voice resources. Otherwise Cargo builds the two helper binaries alongside the CLI. This fallback needs a system ripgrep and lacks the packaged voice resources.
 
-The fork is based on upstream `rust-v0.177.4`. Keep the app server, protocol, configuration schema and persisted thread data upstream-owned. In `codex-rs/tui/src`, the main change points are
+The fork is based on upstream `rust-v0.178.0`. Keep the app server, protocol, configuration schema and persisted thread data upstream-owned. In `codex-rs/tui/src`, the main change points are
 
 | Area | Module | Contract |
 |---|---|---|
