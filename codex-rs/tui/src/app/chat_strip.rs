@@ -83,7 +83,7 @@ impl App {
         let thread = self
             .header_parent()
             .or_else(|| self.current_displayed_thread_id())
-            .or(self.primary_thread_id)
+            .or(self.task_root.map(|key| key.thread_id))
             .and_then(|id| self.threads.overview.threads.get(&id))
             .and_then(Option::as_ref);
         if let Some(name) = view
@@ -313,7 +313,7 @@ mod tests {
         let second = ThreadId::new();
         crate::conversation::with_enabled(|| {
             for (id, name) in [(first, "Review"), (second, "Draft")] {
-                app.primary_thread_id = Some(id);
+                app.bind_task_root(id);
                 app.configure_test_thread_quiet(id);
                 app.threads.overview.threads.insert(
                     id,
@@ -377,7 +377,7 @@ mod tests {
         let (mut app, _events, _ops) = make_test_app_with_channels().await;
         enable_side_retention(&mut app)?;
         let id = ThreadId::new();
-        app.primary_thread_id = Some(id);
+        app.bind_task_root(id);
         app.configure_test_thread_quiet(id);
         assert_eq!(app.chat_header_title(), "New chat");
         app.transcript_cells

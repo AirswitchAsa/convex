@@ -11,10 +11,10 @@ impl ChatComposer {
 
     fn pane_arrow_bound(&self, arrow: KeyCode) -> bool {
         let keys = match (self.draft.textarea.is_vim_normal_mode(), arrow) {
-            (true, KeyCode::Left) => &self.vim_normal_keymap.move_left,
-            (true, KeyCode::Right) => &self.vim_normal_keymap.move_right,
-            (false, KeyCode::Left) => &self.editor_keymap.move_left,
-            (false, KeyCode::Right) => &self.editor_keymap.move_right,
+            (true, KeyCode::Left) => &self.keymap.vim_normal.move_left,
+            (true, KeyCode::Right) => &self.keymap.vim_normal.move_right,
+            (false, KeyCode::Left) => &self.keymap.editor.move_left,
+            (false, KeyCode::Right) => &self.keymap.editor.move_right,
             _ => return false,
         };
         keys.is_pressed(arrow.into())

@@ -40,6 +40,7 @@ if [ "${1:-}" = --package ]; then
     export STABLE_GIT_COMMIT
     export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
     export CARGO_PROFILE_RELEASE_DEBUG=0 CARGO_PROFILE_RELEASE_STRIP=symbols
+    . "$scripts/convex-v8.sh"
     run_cargo build --locked --release -p codex-cli --bin codex
     exec bash "$scripts/package-convex.sh" "v$version-$2" "$target"
 fi
@@ -55,6 +56,7 @@ if [ "${1:-}" = --test ]; then
     exit 0
 fi
 build_runtime() {
+    . "$scripts/convex-v8.sh"
     mkdir -p "$runtime/bin"
     package="/opt/homebrew/Caskroom/codex/$version"
     if [ -x "$package/bin/codex-code-mode-host" ] && [ -x "$package/bin/codex-exec-server" ]; then
