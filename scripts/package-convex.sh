@@ -13,7 +13,7 @@ mkdir -p "$downloads"
 if [[ ! -f "$downloads/$upstream" ]]; then
     gh release download "rust-v$version" -R openai/codex -p "$upstream" -D "$downloads"
 fi
-digest=f5ddaf7d46079c0129c96a7f338aaa45720dc01ff0c27354c211e7beeecc9333
+digest=5f97f7d00c22de7823bfd2da5561a0f76c444749b7b0917fd6ffaa33831934b1
 (cd "$downloads" && echo "$digest  $upstream" | shasum -a 256 -c -)
 
 name=convex-${tag#v}-$target

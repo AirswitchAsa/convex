@@ -12,4 +12,4 @@ Download the [latest release](https://github.com/AirswitchAsa/convex/releases/la
 
 Convex uses your existing Codex login, settings and history. Open settings with the colored dot, `Ctrl+.`, `F5`, or `/convex` to preview themes and adjust the reading width.
 
-[Profiles, controls and development](CONVERSATIONS.md) · [Upstream v0.179.0](https://github.com/openai/codex/tree/rust-v0.179.0) · [Apache 2.0](LICENSE)
+[Profiles, controls and development](CONVERSATIONS.md) · [Upstream v0.180.0](https://github.com/openai/codex/tree/rust-v0.180.0) · [Apache 2.0](LICENSE)
