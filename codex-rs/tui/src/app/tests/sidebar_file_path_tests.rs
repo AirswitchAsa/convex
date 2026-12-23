@@ -483,12 +483,14 @@ async fn parking_preserves_link_rows_under_the_current_preview_policy() -> Resul
                 .render(area, &mut focused, &pane.transcript_cells);
             let mut frame = tui.terminal.get_frame();
             frame.buffer.reset();
-            layout.paint_companion(
+            SidePaneLayout::paint_companion(
+                layout.passive,
                 pane,
                 &mut frame,
                 &app.local_settings,
                 &app.keymap,
                 /*watch_only*/ true,
+                Default::default(),
             );
             let parked = buffer_text(frame.buffer);
             assert_eq!(parked, buffer_text(&focused));

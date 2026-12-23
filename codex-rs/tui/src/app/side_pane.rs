@@ -574,9 +574,7 @@ impl SidePaneLayout {
                 width: widget.history_wrap_width(column.width).min(column.width),
                 ..column
             };
-            crate::markdown_render::preferences::with_visible_local_paths(|| {
-                view.render_passive(transcript, frame.buffer, &peer.transcript_cells);
-            });
+            view.render_passive(transcript, frame.buffer, &peer.transcript_cells, 0);
             frame.image_placements.extend(view.image_placements());
             bottom.render(
                 Rect {
