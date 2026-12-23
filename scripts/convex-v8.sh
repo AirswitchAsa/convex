@@ -1,6 +1,6 @@
 #!/bin/sh
 # Source before Cargo builds requiring Codex's pinned Apple Silicon V8 artifacts.
-# The manifest hash is pinned by upstream rust-v0.179.0 in third_party/v8.
+# The manifest hash is pinned by upstream rust-v0.180.0 in third_party/v8.
 if [ "$(uname -sm)" = 'Darwin arm64' ] && [ -z "${RUSTY_V8_ARCHIVE:-}" ] && [ -z "${RUSTY_V8_SRC_BINDING_PATH:-}" ]; then
     v8_dir="$target/convex-v8/152.2.0"
     v8_manifest=rusty_v8_ptrcomp_sandbox_release_aarch64-apple-darwin.sha256
